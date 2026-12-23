@@ -1,0 +1,6 @@
+{
+  "name": "Kaveri Buildcraft",
+  "description": "Full-stack construction, renovation, and architectural interior design platform with customer and admin dashboards, multi-step quotations, OTP authentication, and Razorpay milestone payments.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

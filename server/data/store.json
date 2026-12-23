@@ -1,0 +1,748 @@
+{
+  "users": [],
+  "authChallenges": [],
+  "services": [
+    {
+      "id": "srv-01",
+      "title": "New Home Construction",
+      "slug": "new-home-construction",
+      "category": "Construction",
+      "shortDescription": "End-to-end architectural design, structural execution, and turnkey handover for independent plots.",
+      "description": "We manage every stage of building a new home in Chennai—from soil testing, CMDA approval drawings, and reinforced concrete framing to custom joinery and final electrical commissioning.",
+      "features": [
+        "Soil investigation and structural foundation engineering",
+        "Itemised bill of quantities with grade-specified materials",
+        "Weekly site engineer photo logs and stage-wise billing",
+        "10-year structural integrity warranty on core RCC work"
+      ],
+      "processSteps": [
+        "Site survey & brief",
+        "Architectural & structural drawings",
+        "Stage-wise civil execution",
+        "Finishes & snag-free handover"
+      ],
+      "image": "/src/assets/images/hero_modern_villa_1798033752512.jpg",
+      "active": true,
+      "featured": true,
+      "displayOrder": 1,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-02",
+      "title": "Residential Construction",
+      "slug": "residential-construction",
+      "category": "Construction",
+      "shortDescription": "Custom villas, duplexes, and multi-unit family residences engineered for coastal climates.",
+      "description": "Built specifically for South Indian coastal weather, our residential builds integrate corrosion-resistant TMT reinforcement, cross-ventilated layouts, thermal roof insulation, and rainwater harvesting.",
+      "features": [
+        "Fe 550D corrosion-resistant steel & OPC/PPC cement specifications",
+        "Vaastu-aligned spatial planning with modern daylighting",
+        "Integrated rainwater harvesting and solar-ready roof ducts",
+        "Dedicated full-time site supervisor for every build"
+      ],
+      "processSteps": [
+        "Feasibility & setbacks",
+        "BOQ & milestone contract",
+        "Structural shell & MEP",
+        "Interior fit-out & occupancy"
+      ],
+      "image": "/src/assets/images/hero_modern_villa_1798033752512.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 2,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-03",
+      "title": "Commercial Construction",
+      "slug": "commercial-construction",
+      "category": "Construction",
+      "shortDescription": "Corporate offices, retail showrooms, clinics, and hospitality spaces delivered on commercial timelines.",
+      "description": "We construct high-efficiency commercial buildings with column-free spans, fire-safety compliance, acoustic zoning, and low-maintenance architectural facades.",
+      "features": [
+        "Fast-track RCC and steel-composite framing schedules",
+        "HVAC, fire-fighting, and structured cabling coordination",
+        "Durable terracotta, stone, and double-glazed facade systems",
+        "Strict statutory compliance and occupancy documentation"
+      ],
+      "processSteps": [
+        "Brief & load calculations",
+        "MEP & facade engineering",
+        "Phased site delivery",
+        "Commissioning & handover"
+      ],
+      "image": "/src/assets/images/project_commercial_office_1798033752222.jpg",
+      "active": true,
+      "featured": true,
+      "displayOrder": 3,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-04",
+      "title": "Industrial Construction",
+      "slug": "industrial-construction",
+      "category": "Construction",
+      "shortDescription": "Warehouses, workshops, PEB structures, and high-load industrial flooring engineered for durability.",
+      "description": "Engineered steel sheds, RCC loading bays, and dust-free vacuum-dewatered floors tailored to light manufacturing, logistics hubs, and cold-storage facilities.",
+      "features": [
+        "Pre-engineered building (PEB) truss fabrication and erection",
+        "VDF and epoxy-coated high-load industrial floor slabs",
+        "Stormwater drainage, compound walls, and heavy vehicle aprons",
+        "Zero-accident safety protocols and site supervision"
+      ],
+      "processSteps": [
+        "Site grading & geotech",
+        "Structural steel detailing",
+        "Foundation & shed erection",
+        "Flooring & utility fit-out"
+      ],
+      "image": "/src/assets/images/project_commercial_office_1798033752222.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 4,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-05",
+      "title": "Complete House Renovation",
+      "slug": "complete-house-renovation",
+      "category": "Renovation",
+      "shortDescription": "Comprehensive structural, plumbing, electrical, and architectural transformation for older homes.",
+      "description": "Breathe decades of renewed utility and quiet architectural elegance into existing houses. We audit load-bearing walls, replace aging service lines, reconfigure spaces, and deliver contemporary finishes.",
+      "features": [
+        "Structural condition assessment before demolition begins",
+        "Complete rewiring, concealed plumbing, and damp remediation",
+        "New stone/porcelain flooring, custom carpentry, and facade refresh",
+        "Transparent change-order log and protected site dust barriers"
+      ],
+      "processSteps": [
+        "Structural audit",
+        "Strip-out & service rough-in",
+        "Masonry & plastering",
+        "Joinery, lighting & handover"
+      ],
+      "image": "/src/assets/images/service_renovation_living_1798033748673.jpg",
+      "active": true,
+      "featured": true,
+      "displayOrder": 5,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-06",
+      "title": "Apartment Renovation",
+      "slug": "apartment-renovation",
+      "category": "Renovation",
+      "shortDescription": "Clean, association-compliant flat remodelling minimizing disruption to neighbouring residents.",
+      "description": "Tailored for gated communities and urban apartments across Chennai, our teams handle society permissions, controlled work-hour scheduling, debris bagging, and precision finishing.",
+      "features": [
+        "Society approval dossier and work-hour compliance",
+        "Space-optimised wardrobe, storage, and open-plan conversions",
+        "Acoustic window upgrades and concealed inverter wiring",
+        "Daily post-shift corridor cleaning and debris removal"
+      ],
+      "processSteps": [
+        "Flat measurement & rules check",
+        "3D layout & material approval",
+        "Scheduled civil & joinery",
+        "Deep clean & handover"
+      ],
+      "image": "/src/assets/images/service_renovation_living_1798033748673.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 6,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-07",
+      "title": "Bathroom Renovation",
+      "slug": "bathroom-renovation",
+      "category": "Renovation",
+      "shortDescription": "Watertight, hotel-grade bathrooms with concealed plumbing, anti-slip stone, and custom vanities.",
+      "description": "Every renovated bathroom undergoes multi-coat elastomeric waterproofing, 48-hour ponding verification, pressure-tested CPVC/UPVC piping, and slope-checked drainage before tiling.",
+      "features": [
+        "48-hour ponding-tested dual-coat waterproofing membrane",
+        "Concealed cisterns, thermostatic diverters, and glass partitions",
+        "Large-format anti-slip vitrified or natural limestone cladding",
+        "Custom floating moisture-resistant vanity fabrication"
+      ],
+      "processSteps": [
+        "Strip & plumbing routing",
+        "Waterproofing & pond test",
+        "Tiling & ceiling finish",
+        "Fixtures & silicone sealing"
+      ],
+      "image": "/src/assets/images/service_bathroom_spa_1798033752762.jpg",
+      "active": true,
+      "featured": true,
+      "displayOrder": 7,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-08",
+      "title": "Modular Kitchen",
+      "slug": "modular-kitchen",
+      "category": "Interiors",
+      "shortDescription": "Ergonomic, boiling-water-proof kitchens engineered with soft-close hardware and honed quartz.",
+      "description": "Designed around authentic Indian cooking habits, combining BWP marine plywood carcasses, grease-resistant finishes, heavy-duty tandem drawers, chimney ducting, and stone counters.",
+      "features": [
+        "IS 710 boiling-water-proof marine plywood internal boxes",
+        "Quartz, granite, or sintered stone counters with dado cladding",
+        "Soft-close German hinges, tall pantry units, and corner pull-outs",
+        "Factory-pressed PU, acrylic, or natural veneer shutters"
+      ],
+      "processSteps": [
+        "Ergonomic work-triangle layout",
+        "Finish & hardware sign-off",
+        "Civil, gas & electric prep",
+        "Precision factory installation"
+      ],
+      "image": "/src/assets/images/service_modular_kitchen_1798033748624.jpg",
+      "active": true,
+      "featured": true,
+      "displayOrder": 8,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-09",
+      "title": "Interior Design",
+      "slug": "interior-design",
+      "category": "Interiors",
+      "shortDescription": "Calm, enduring residential and office interiors uniting custom millwork, lighting, and natural stone.",
+      "description": "Our interior studio designs cohesive living, dining, bedroom, and executive environments—pairing bespoke furniture fabrication with layered architectural lighting and material curation.",
+      "features": [
+        "Detailed 2D working drawings and photorealistic 3D views",
+        "Bespoke wardrobes, pooja rooms, media walls, and study desks",
+        "Warm architectural lighting, false ceilings, and acoustic treatments",
+        "Single-window execution eliminating vendor finger-pointing"
+      ],
+      "processSteps": [
+        "Concept & mood board",
+        "Working drawings & BOQ",
+        "Workshop fabrication",
+        "Site installation & styling"
+      ],
+      "image": "/src/assets/images/service_renovation_living_1798033748673.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 9,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-10",
+      "title": "Building Maintenance",
+      "slug": "building-maintenance",
+      "category": "Maintenance & Repair",
+      "shortDescription": "Scheduled preventive upkeep for independent residences, apartment blocks, and commercial offices.",
+      "description": "Protect your property value with annual inspection packages covering roof joints, overhead tanks, plumbing manifolds, exterior sealants, and electrical distribution boards.",
+      "features": [
+        "Quarterly structural, terrace, and plumbing health reports",
+        "On-call skilled electricians, plumbers, and masons",
+        "Terrace cleaning, tile grouting, and sealant renewal",
+        "Transparent logbook of every repair and replaced component"
+      ],
+      "processSteps": [
+        "Baseline property audit",
+        "Maintenance schedule setup",
+        "Preventive site visits",
+        "Annual condition report"
+      ],
+      "image": "/src/assets/images/about_architects_site_1798033753287.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 10,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-11",
+      "title": "Waterproofing",
+      "slug": "waterproofing",
+      "category": "Maintenance & Repair",
+      "shortDescription": "Permanent leak remediation for terraces, basements, sunken slabs, exterior walls, and sumps.",
+      "description": "We diagnose moisture ingress at its source using thermal checks before applying crystalline, polyurethane, or brick-bat coba waterproofing systems backed by a workmanship warranty.",
+      "features": [
+        "Root-cause seepage and thermal moisture mapping",
+        "Terrace heat-reflective elastomeric and cool-roof coatings",
+        "Basement negative-side injection grouting and crack stitching",
+        "Overhead tank and underground sump food-grade coating"
+      ],
+      "processSteps": [
+        "Moisture source diagnosis",
+        "Surface prep & crack opening",
+        "Multi-layer membrane application",
+        "Water retention testing"
+      ],
+      "image": "/src/assets/images/about_architects_site_1798033753287.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 11,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-12",
+      "title": "Home Extension",
+      "slug": "home-extension",
+      "category": "Construction",
+      "shortDescription": "Additional floors, rear garden rooms, balconies, and office wings integrated seamlessly.",
+      "description": "Before adding a vertical floor or lateral room, our structural engineers verify existing foundation load capacity and design dowelled reinforcement ties for seamless monolithic integration.",
+      "features": [
+        "Non-destructive testing (NDT) of existing columns and beams",
+        "Structural load certification prior to floor addition",
+        "Matching exterior plaster, elevations, and window profiles",
+        "Minimal disruption to occupied ground-floor living areas"
+      ],
+      "processSteps": [
+        "Load capacity assessment",
+        "Extension layout & approval",
+        "Structural tie-in & slab",
+        "Weatherproofing & finishing"
+      ],
+      "image": "/src/assets/images/hero_modern_villa_1798033752512.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 12,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-13",
+      "title": "Painting",
+      "slug": "painting",
+      "category": "Maintenance & Repair",
+      "shortDescription": "Dust-free interior and weather-shield exterior painting with thorough surface preparation.",
+      "description": "Long-lasting finishes depend on preparation. We remove flaking coats, treat damp patches, skim putty evenly, apply alkali-resistant primers, and finish with low-VOC emulsions.",
+      "features": [
+        "Mechanised sanding and full furniture floor masking",
+        "Low-VOC matte, eggshell, lime-wash, and textured finishes",
+        "High-build silicone-modified exterior monsoon shield paints",
+        "Wood melamine, PU polishing, and metal enamel restoration"
+      ],
+      "processSteps": [
+        "Masking & surface scraping",
+        "Putty levelling & sanding",
+        "Primer & dual top coats",
+        "Touch-up & post-paint clean"
+      ],
+      "image": "/src/assets/images/service_renovation_living_1798033748673.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 13,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-14",
+      "title": "Structural Repair",
+      "slug": "structural-repair",
+      "category": "Maintenance & Repair",
+      "shortDescription": "Column jacketing, spalled concrete rehabilitation, rebar corrosion control, and crack repair.",
+      "description": "Engineered restoration for aging structures experiencing coastal salt corrosion, beam deflection, ceiling spalling, or settlement cracks—executed with certified repair mortars.",
+      "features": [
+        "Rebound hammer and ultrasonic pulse velocity testing",
+        "Zinc-rich rebar passivation and polymer-modified mortar repair",
+        "Micro-concrete column jacketing and carbon-fibre wrapping",
+        "Epoxy structural crack injection supervised by civil engineers"
+      ],
+      "processSteps": [
+        "NDT structural diagnosis",
+        "Engineering repair method",
+        "Controlled chipping & jacketing",
+        "Load verification & coat"
+      ],
+      "image": "/src/assets/images/about_architects_site_1798033753287.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 14,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "srv-15",
+      "title": "Electrical and Plumbing Work",
+      "slug": "electrical-and-plumbing-work",
+      "category": "Maintenance & Repair",
+      "shortDescription": "Safe concealed rewiring, DB balancing, pressure-boosted plumbing, and sanitary modernisation.",
+      "description": "From three-phase load balancing with RCCB/MCB safety gear to CPVC hot-water loops, hydro-pneumatic pumps, and rainwater recharge pits, executed strictly to IS codes.",
+      "features": [
+        "FRLS copper wiring with labelled MCB/RCCB distribution boards",
+        "Earthing pit testing, surge protection, and EV charger readiness",
+        "CPVC/UPVC pressure-tested supply lines and silent drainage",
+        "Concealed flush tanks, booster pumps, and solar heater plumbing"
+      ],
+      "processSteps": [
+        "Load & line audit",
+        "Conduit & piping layout",
+        "Pressure & insulation tests",
+        "Termination & handover"
+      ],
+      "image": "/src/assets/images/service_bathroom_spa_1798033752762.jpg",
+      "active": true,
+      "featured": false,
+      "displayOrder": 15,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    }
+  ],
+  "projects": [
+    {
+      "id": "prj-01",
+      "title": "Besant Nagar Courtyard Residence",
+      "slug": "besant-nagar-courtyard-residence",
+      "category": "Residential",
+      "status": "Completed",
+      "location": "Besant Nagar, Chennai",
+      "areaSqFt": 4850,
+      "durationMonths": 14,
+      "completionYear": "2026",
+      "clientType": "Independent Family Villa",
+      "summary": "Cantilevered concrete and limestone villa framed around a reflecting pool and shaded teak louver screens.",
+      "description": "Designed to capture sea breeze while blocking harsh western sun, this G+1 coastal residence pairs exposed architectural concrete soffits with hand-dressed limestone walls and deep double-height glazing overlooking a quiet planted courtyard.",
+      "scopeHighlights": [
+        "Complete architectural, structural, and landscape execution",
+        "Coastal-grade Fe 550D steel with sulphate-resistant concrete",
+        "Custom Burmese teak louver screens and fluted interior joinery",
+        "12,000-litre rainwater harvesting sump and 6 kW solar array"
+      ],
+      "images": [
+        "/src/assets/images/hero_modern_villa_1798033752512.jpg",
+        "/src/assets/images/service_renovation_living_1798033748673.jpg",
+        "/src/assets/images/service_bathroom_spa_1798033752762.jpg"
+      ],
+      "featured": true,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "prj-02",
+      "title": "Boat Club Road Full Home Renovation",
+      "slug": "boat-club-road-renovation",
+      "category": "Renovation",
+      "status": "Completed",
+      "location": "Boat Club Road, Chennai",
+      "areaSqFt": 3600,
+      "durationMonths": 7,
+      "completionYear": "2026",
+      "clientType": "Heritage Residence Upgrade",
+      "summary": "Gut renovation transforming a 1988 bungalow into a serene, daylight-filled contemporary residence.",
+      "description": "Retaining the sound structural grid of an existing family home, we re-engineered internal partitions, added floor-to-ceiling aluminium courtyard sliders, replaced all electrical and plumbing networks, and laid honed travertine stone throughout.",
+      "scopeHighlights": [
+        "Non-destructive structural validation and beam strengthening",
+        "Lime-plaster interior walls and custom fluted teak millwork",
+        "Full 3-phase rewiring and concealed VRV air-conditioning",
+        "Acoustic courtyard glazing reducing street noise markedly"
+      ],
+      "images": [
+        "/src/assets/images/service_renovation_living_1798033748673.jpg",
+        "/src/assets/images/service_modular_kitchen_1798033748624.jpg"
+      ],
+      "beforeImage": "/src/assets/images/about_architects_site_1798033753287.jpg",
+      "afterImage": "/src/assets/images/service_renovation_living_1798033748673.jpg",
+      "featured": true,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "prj-03",
+      "title": "Guindy Terracotta Corporate Studio",
+      "slug": "guindy-terracotta-corporate-studio",
+      "category": "Commercial",
+      "status": "Completed",
+      "location": "Guindy Industrial Estate, Chennai",
+      "areaSqFt": 11200,
+      "durationMonths": 11,
+      "completionYear": "2025",
+      "clientType": "Engineering Consultancy HQ",
+      "summary": "Four-storey office building wrapped in a passive terracotta brise-soleil screen for thermal efficiency.",
+      "description": "A crisp RCC frame commercial headquarters featuring a double-height glass reception plaza, column-free studio floors, and curved terracotta louver modules engineered to cut peak solar heat gain by over 35%.",
+      "scopeHighlights": [
+        "Column-free post-tensioned office floor plates",
+        "Custom perforated terracotta sun-shading facade",
+        "Full fire-safety compliance, lift core, and basement parking",
+        "Completed 18 days ahead of commercial handover schedule"
+      ],
+      "images": [
+        "/src/assets/images/project_commercial_office_1798033752222.jpg",
+        "/src/assets/images/about_architects_site_1798033753287.jpg"
+      ],
+      "featured": true,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "prj-04",
+      "title": "Adyar Culinary Island Kitchen",
+      "slug": "adyar-culinary-island-kitchen",
+      "category": "Interior",
+      "status": "Completed",
+      "location": "Adyar, Chennai",
+      "areaSqFt": 420,
+      "durationMonths": 2,
+      "completionYear": "2026",
+      "clientType": "Apartment Remodel",
+      "summary": "Matte charcoal handleless modular kitchen anchored by a warm walnut and veined stone waterfall island.",
+      "description": "Reconfigured from a closed galley layout into a bright open-plan culinary centre, integrating full-height pantry storage, twin built-in ovens, copper tapware, and direct garden sightlines.",
+      "scopeHighlights": [
+        "IS 710 BWP marine plywood carcasses throughout",
+        "Book-matched quartz waterfall counter and seamless dado",
+        "Brushed copper faucet and warm linear suspended task light",
+        "Silent ducted chimney routed cleanly to external shaft"
+      ],
+      "images": [
+        "/src/assets/images/service_modular_kitchen_1798033748624.jpg",
+        "/src/assets/images/service_renovation_living_1798033748673.jpg"
+      ],
+      "beforeImage": "/src/assets/images/about_architects_site_1798033753287.jpg",
+      "afterImage": "/src/assets/images/service_modular_kitchen_1798033748624.jpg",
+      "featured": false,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "prj-05",
+      "title": "Alwarpet Limestone Master Bath",
+      "slug": "alwarpet-limestone-master-bath",
+      "category": "Renovation",
+      "status": "Completed",
+      "location": "Alwarpet, Chennai",
+      "areaSqFt": 185,
+      "durationMonths": 1,
+      "completionYear": "2025",
+      "clientType": "Bathroom Modernisation",
+      "summary": "Skylit wet-room renovation finished in warm limestone tiles, floating teak vanity, and copper fixtures.",
+      "description": "Previously plagued by sunken-slab seepage, this master bath was stripped back to bare RCC, treated with elastomeric waterproofing, verified with a 48-hour pond test, and rebuilt with serene natural materials.",
+      "scopeHighlights": [
+        "48-hour verified multi-layer slab waterproofing",
+        "Overhead structural skylight opening for natural daylight",
+        "Wall-mounted brushed copper brassware and carved stone basin",
+        "Frameless toughened glass partition with built-in niche"
+      ],
+      "images": [
+        "/src/assets/images/service_bathroom_spa_1798033752762.jpg",
+        "/src/assets/images/service_renovation_living_1798033748673.jpg"
+      ],
+      "beforeImage": "/src/assets/images/about_architects_site_1798033753287.jpg",
+      "afterImage": "/src/assets/images/service_bathroom_spa_1798033752762.jpg",
+      "featured": false,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "prj-06",
+      "title": "ECR Seaside Pavilion Villa",
+      "slug": "ecr-seaside-pavilion-villa",
+      "category": "Residential",
+      "status": "Ongoing",
+      "location": "East Coast Road, Chennai",
+      "areaSqFt": 6100,
+      "durationMonths": 16,
+      "completionYear": "2027",
+      "clientType": "Custom Coastal Residence",
+      "summary": "Multi-wing concrete residence currently at first-floor roof slab and MEP rough-in stage.",
+      "description": "An ongoing ground-plus-one luxury home featuring deep overhangs, natural stone plinths, cross-ventilated verandas, and an integrated courtyard lap pool.",
+      "scopeHighlights": [
+        "Foundation and ground-floor RCC structure complete",
+        "Stage-wise milestone verification logged weekly for owners",
+        "Corrosion-inhibiting admixtures specified for seaside exposure",
+        "Estimated handover targeted for Q2 2027"
+      ],
+      "images": [
+        "/src/assets/images/about_architects_site_1798033753287.jpg",
+        "/src/assets/images/hero_modern_villa_1798033752512.jpg"
+      ],
+      "featured": false,
+      "createdAt": "2026-12-23T14:01:29.007Z",
+      "updatedAt": "2026-12-23T14:01:29.007Z"
+    }
+  ],
+  "enquiries": [],
+  "quotations": [],
+  "bookings": [],
+  "payments": [],
+  "invoices": [],
+  "reviews": [
+    {
+      "id": "rev-01",
+      "customerName": "Vikram Narayanan",
+      "roleOrLocality": "Homeowner · Besant Nagar",
+      "projectType": "New Home Construction",
+      "rating": 5,
+      "quote": "Kaveri Buildcraft replaced every vague contractor promise with an itemised quotation and weekly photo updates. Every rupee billed matched an approved milestone on site.",
+      "outcome": "4,850 sq.ft villa delivered in 14 months with zero cost overruns.",
+      "featured": true,
+      "createdAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "rev-02",
+      "customerName": "Meenakshi Subramanian",
+      "roleOrLocality": "Managing Director · Guindy Studio",
+      "projectType": "Commercial Construction",
+      "rating": 5,
+      "quote": "Their site engineers managed structural detailing, terracotta facade erection, and fire compliance with disciplined documentation. Our office opened ahead of schedule.",
+      "outcome": "11,200 sq.ft headquarters handed over 18 days early.",
+      "featured": true,
+      "createdAt": "2026-12-23T14:01:29.007Z"
+    },
+    {
+      "id": "rev-03",
+      "customerName": "Arjun & Divya Raghavan",
+      "roleOrLocality": "Homeowners · Boat Club Road",
+      "projectType": "Complete House Renovation",
+      "rating": 5,
+      "quote": "Renovating a 35-year-old family house felt intimidating until their engineers audited the slab and walked us through every plumbing, electrical, and stone sample.",
+      "outcome": "Full 3,600 sq.ft renovation completed with 10-year waterproofing warranty.",
+      "featured": true,
+      "createdAt": "2026-12-23T14:01:29.007Z"
+    }
+  ],
+  "notifications": [],
+  "auditLogs": [
+    {
+      "id": "aud-75a60517",
+      "actorId": "anonymous",
+      "actorEmail": "unauth-admin-otp-9999",
+      "actorRole": "guest",
+      "action": "ADMIN_OTP_DENIED",
+      "entityType": "AuthChallenge",
+      "entityId": "9999",
+      "details": "Unauthorized mobile number ending in 9999 attempted admin OTP login.",
+      "createdAt": "2026-12-23T14:37:56.046Z"
+    },
+    {
+      "id": "aud-1dfcc51a",
+      "actorId": "anonymous",
+      "actorEmail": "unauth-admin-otp-9999",
+      "actorRole": "guest",
+      "action": "ADMIN_OTP_DENIED",
+      "entityType": "AuthChallenge",
+      "entityId": "9999",
+      "details": "Unauthorized mobile number ending in 9999 attempted admin OTP login.",
+      "createdAt": "2026-12-23T14:36:35.025Z"
+    },
+    {
+      "id": "aud-1bb2ed15",
+      "actorId": "anonymous",
+      "actorEmail": "unauth-admin-otp-9999",
+      "actorRole": "guest",
+      "action": "ADMIN_OTP_DENIED",
+      "entityType": "AuthChallenge",
+      "entityId": "9999",
+      "details": "Unauthorized mobile number ending in 9999 attempted admin OTP login.",
+      "createdAt": "2026-12-23T14:28:13.453Z"
+    }
+  ],
+  "contactMessages": [],
+  "siteContent": {
+    "id": "primary",
+    "companyName": "Kaveri Buildcraft",
+    "tagline": "Architectural Construction & Renovation",
+    "heroHeadline": "Homes and workspaces built to endure coastal time.",
+    "heroSubheadline": "Turnkey residential construction, structural renovations, and bespoke interiors across Chennai—governed by itemised quotations, engineer supervision, and stage-wise billing.",
+    "phone": "+91 88258 98977",
+    "whatsappNumber": "918825898977",
+    "email": "enquiries@kaveribuildcraft.in",
+    "address": "No. 42, Second Main Road, Gandhi Nagar, Adyar, Chennai, Tamil Nadu 600020",
+    "officeHours": "Monday to Saturday · 9:30 AM – 6:30 PM IST",
+    "gstNumber": "33AABCK4920F1Z5",
+    "mapEmbedUrl": "https://www.openstreetmap.org/export/embed.html?bbox=80.2420%2C12.9980%2C80.2680%2C13.0160&layer=mapnik&marker=13.0067%2C80.2550",
+    "stats": [
+      {
+        "label": "Projects Handed Over",
+        "value": "180+",
+        "detail": "Residential & commercial since 2011"
+      },
+      {
+        "label": "Built-Up Area",
+        "value": "1.4M sq.ft",
+        "detail": "Delivered across Chennai & ECR"
+      },
+      {
+        "label": "Structural Warranty",
+        "value": "10 Years",
+        "detail": "Backed by written handover dossier"
+      },
+      {
+        "label": "On-Time Delivery",
+        "value": "94%",
+        "detail": "Measured against signed milestone plan"
+      }
+    ],
+    "faqs": [
+      {
+        "id": "faq-01",
+        "question": "How is the final construction or renovation quotation calculated?",
+        "answer": "We never commit to a blind per-square-foot number online. After you submit the multi-step enquiry with drawings or site photographs, our civil engineers inspect the site and prepare an itemised quotation covering materials, labour, design, taxes, and payment stages for your approval."
+      },
+      {
+        "id": "faq-02",
+        "question": "How do milestone payments work through Razorpay?",
+        "answer": "Once you accept a quotation, a booking record is created with its exact payment schedule (such as booking advance, foundation, structure, roofing, finishing, and handover). Payments are created and verified server-side via Razorpay in INR, with GST invoices issued automatically upon verification."
+      },
+      {
+        "id": "faq-03",
+        "question": "Can I request changes to a quotation before accepting it?",
+        "answer": "Yes. Inside your customer dashboard you can accept, reject, or request modifications on any sent quotation. Our estimators retain version history so an accepted quotation is never overwritten."
+      },
+      {
+        "id": "faq-04",
+        "question": "Do you handle apartment renovation approvals and debris removal?",
+        "answer": "Yes. Our teams compile the documentation required by resident associations, follow permitted noisy-work windows, mask common lobbies, and remove debris daily in sealed bags."
+      },
+      {
+        "id": "faq-05",
+        "question": "What warranty accompanies structural and waterproofing work?",
+        "answer": "New RCC structural work carries a 10-year structural integrity warranty, while terrace and bathroom waterproofing systems carry a 5-year written workmanship warranty subject to annual inspection guidelines."
+      }
+    ],
+    "team": [
+      {
+        "id": "tm-01",
+        "name": "R. Sundaram",
+        "role": "Principal Structural Engineer",
+        "experience": "22 years experience",
+        "specialty": "M.Tech Structural Engineering · Coastal RCC & Seismic Retrofit"
+      },
+      {
+        "id": "tm-02",
+        "name": "Kavitha Chandrasekhar",
+        "role": "Director of Architecture & Interiors",
+        "experience": "16 years experience",
+        "specialty": "B.Arch · Passive Ventilation, Natural Stone & Millwork"
+      },
+      {
+        "id": "tm-03",
+        "name": "S. Pradeep Kumar",
+        "role": "Head of Site Operations & QA",
+        "experience": "14 years experience",
+        "specialty": "Civil Engineering · Scheduling, BOQ Control & Safety"
+      },
+      {
+        "id": "tm-04",
+        "name": "N. Anitha Raj",
+        "role": "Senior Quantity Surveyor & Contracts",
+        "experience": "12 years experience",
+        "specialty": "Transparent Itemised Estimation & Vendor Procurement"
+      }
+    ],
+    "updatedAt": "2026-12-23T14:01:29.007Z"
+  },
+  "meta": {
+    "adminClaimed": false,
+    "counters": {
+      "enquiry": 0,
+      "quotation": 200,
+      "booking": 300,
+      "payment": 400,
+      "invoice": 500
+    }
+  }
+}
