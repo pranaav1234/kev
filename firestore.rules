@@ -255,6 +255,7 @@ service cloud.firestore {
       return data.keys().hasAll(['actorEmail', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
         && data.keys().hasOnly(['actorEmail', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
         && isValidString(data.actorEmail, 1, 160)
+        && data.actorEmail == request.auth.token.email
         && isValidString(data.action, 1, 80)
         && isValidString(data.entityType, 1, 60)
         && isValidString(data.entityId, 1, 128)
@@ -268,17 +269,22 @@ service cloud.firestore {
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && ((isSignedIn() && request.auth.uid == adminUid) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming());
-      allow update: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming()) && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(adminUid)
+        && isAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role']);
       allow delete: if isValidId(adminUid) && isAdmin() && adminUid != request.auth.uid;
     }
 
     // -------------------------------------------------------------------------
-    // Public Catalog (Public Read, Admin Write)
+    // Public Catalog (Public Read of Active Items, Admin Write)
     // -------------------------------------------------------------------------
     match /services/{serviceId} {
-      allow get: if isValidId(serviceId);
-      allow list: if true;
+      allow get: if isValidId(serviceId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
       allow create: if isValidId(serviceId) && isAdmin() && isValidService(incoming());
       allow update: if isValidId(serviceId) && isAdmin() && isValidService(incoming()) && incoming().id == existing().id;
       allow delete: if isValidId(serviceId) && isAdmin();
@@ -303,7 +309,7 @@ service cloud.firestore {
     match /siteContent/{docId} {
       allow get: if isValidId(docId) && docId == 'main';
       allow list: if false;
-      allow create, update: if isValidId(docId) && docId == 'main' && isAdmin() && isValidSiteContent(incoming());
+      allow create, update: if isValidId(docId) && docId == 'main' && isAdmin() && isValidSiteContent(incoming()) && incoming().updatedAt == request.time;
       allow delete: if false;
     }
 
@@ -351,16 +357,48 @@ service cloud.firestore {
     match /quotations/{quotationId} {
       allow get: if isValidId(quotationId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isValidId(quotationId) && isAdmin() && isValidQuotation(incoming()) && incoming().createdAt == request.time;
-      allow update: if isValidId(quotationId) && isAdmin() && isValidQuotation(incoming()) && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(quotationId)
+        && isAdmin()
+        && isValidQuotation(incoming())
+        && incoming().createdAt == request.time
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow update: if isValidId(quotationId)
+        && isAdmin()
+        && isValidQuotation(incoming())
+        && incoming().quotationNumber == existing().quotationNumber
+        && incoming().enquiryId == existing().enquiryId
+        && incoming().enquiryNumber == existing().enquiryNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'scopeOfWork', 'lineItems', 'labourCharges', 'materialCharges',
+          'designCharges', 'additionalCharges', 'subtotal', 'discountAmount',
+          'taxPercent', 'taxAmount', 'totalAmount', 'projectDurationWeeks',
+          'validityDate', 'termsAndConditions', 'paymentSchedule',
+          'status', 'customerFeedback', 'acceptedAt', 'updatedAt'
+        ]);
       allow delete: if isValidId(quotationId) && isAdmin();
     }
 
     match /bookings/{bookingId} {
       allow get: if isValidId(bookingId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isValidId(bookingId) && isAdmin() && isValidBooking(incoming()) && incoming().createdAt == request.time;
-      allow update: if isValidId(bookingId) && isAdmin() && isValidBooking(incoming()) && incoming().bookingNumber == existing().bookingNumber && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(bookingId)
+        && isAdmin()
+        && isValidBooking(incoming())
+        && incoming().createdAt == request.time
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow update: if isValidId(bookingId)
+        && isAdmin()
+        && isValidBooking(incoming())
+        && incoming().bookingNumber == existing().bookingNumber
+        && incoming().quotationId == existing().quotationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'projectAddress', 'siteCoordinates', 'projectStatus',
+          'projectManager', 'paidAmount', 'paymentSchedule', 'progressUpdates', 'updatedAt'
+        ]);
       allow delete: if isValidId(bookingId) && isAdmin();
     }
 
@@ -368,8 +406,17 @@ service cloud.firestore {
       allow get: if isValidId(paymentId) && isAdmin();
       allow list: if isAdmin();
       allow create: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming()) && incoming().createdAt == request.time;
-      allow update: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming()) && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(paymentId) && isAdmin();
+      allow update: if isValidId(paymentId)
+        && isAdmin()
+        && isValidPayment(incoming())
+        && incoming().paymentReference == existing().paymentReference
+        && incoming().bookingId == existing().bookingId
+        && incoming().bookingNumber == existing().bookingNumber
+        && incoming().amountInr == existing().amountInr
+        && incoming().currency == existing().currency
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'refundStatus']);
+      allow delete: if false;
     }
 
     match /auditLogs/{logId} {

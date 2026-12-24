@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
@@ -41,16 +41,20 @@ import {
 import { DEFAULT_CHENNAI_COORDS, SiteLocationMap } from '../components/SiteLocationMap';
 import { useAuth } from '../context/AuthContext';
 import {
+  DashboardCounts,
+  FirestoreCursor,
+  PAGE_SIZE,
   createBookingFromQuotationInFirestore,
   createQuotationInFirestore,
   deleteEnquiryInFirestore,
-  fetchPublicProjects,
-  fetchPublicServices,
-  listAuditLogs,
-  listBookings,
-  listEnquiries,
-  listPayments,
-  listQuotations,
+  fetchAllProjects,
+  fetchAllServices,
+  fetchDashboardCounts,
+  listAuditLogsPage,
+  listBookingsPage,
+  listEnquiriesPage,
+  listPaymentsPage,
+  listQuotationsPage,
   recordManualPaymentInFirestore,
   saveSiteContentInFirestore,
   seedInitialCatalogToFirestore,
@@ -162,6 +166,7 @@ export function AdminDashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
+  const [counts, setCounts] = useState<DashboardCounts | null>(null);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -170,6 +175,22 @@ export function AdminDashboardPage() {
   const [services, setServices] = useState<Service[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
+  const [enqCursor, setEnqCursor] = useState<FirestoreCursor>(null);
+  const [enqHasMore, setEnqHasMore] = useState(false);
+  const enqPaginatedRef = useRef(false);
+  const [enqLoadingMore, setEnqLoadingMore] = useState(false);
+  const [qtnCursor, setQtnCursor] = useState<FirestoreCursor>(null);
+  const [qtnHasMore, setQtnHasMore] = useState(false);
+  const [qtnLoadingMore, setQtnLoadingMore] = useState(false);
+  const [bkgCursor, setBkgCursor] = useState<FirestoreCursor>(null);
+  const [bkgHasMore, setBkgHasMore] = useState(false);
+  const [bkgLoadingMore, setBkgLoadingMore] = useState(false);
+  const [payCursor, setPayCursor] = useState<FirestoreCursor>(null);
+  const [payHasMore, setPayHasMore] = useState(false);
+  const [payLoadingMore, setPayLoadingMore] = useState(false);
+  const [audCursor, setAudCursor] = useState<FirestoreCursor>(null);
+  const [audHasMore, setAudHasMore] = useState(false);
+  const [audLoadingMore, setAudLoadingMore] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [openMapId, setOpenMapId] = useState<string | null>(null);
 
@@ -237,7 +258,13 @@ export function AdminDashboardPage() {
   });
 
   const computeDashboardMetrics = useCallback(
-    (enqList: Enquiry[], qtnList: Quotation[], bkgList: Booking[], payList: PaymentRecord[]) => {
+    (
+      enqList: Enquiry[],
+      qtnList: Quotation[],
+      bkgList: Booking[],
+      payList: PaymentRecord[],
+      serverCounts: DashboardCounts | null
+    ) => {
       const customerMap = new Map<string, CustomerRow>();
       for (const e of enqList) {
         const key = (e.customerDetails.email || e.customerDetails.phone || e.id).toLowerCase();
@@ -276,7 +303,7 @@ export function AdminDashboardPage() {
       setCustomers(Array.from(customerMap.values()));
 
       const verifiedCollections = payList
-        .filter((p) => p.status === 'Paid')
+        .filter((p) => p.status.toLowerCase() === 'paid')
         .reduce((sum, p) => sum + Number(p.amountInr || 0), 0);
       const pendingPayments = bkgList.reduce(
         (sum, b) => sum + Math.max(0, Number(b.totalAmount || 0) - Number(b.paidAmount || 0)),
@@ -284,8 +311,8 @@ export function AdminDashboardPage() {
       );
       setAnalytics({
         totalCustomers: customerMap.size,
-        totalEnquiries: enqList.length,
-        newEnquiries: enqList.filter((e) => e.status === 'New').length,
+        totalEnquiries: serverCounts?.totalEnquiries ?? enqList.length,
+        newEnquiries: serverCounts?.newEnquiries ?? enqList.filter((e) => e.status === 'New').length,
         pendingQuotations: qtnList.filter((qt) => qt.status === 'Draft' || qt.status === 'Sent').length,
         acceptedQuotations: qtnList.filter((qt) => qt.status === 'Accepted').length,
         confirmedBookings: bkgList.filter((b) => b.projectStatus !== 'Cancelled').length,
@@ -297,26 +324,82 @@ export function AdminDashboardPage() {
     []
   );
 
+  const refreshCounts = useCallback(async () => {
+    try {
+      const next = await fetchDashboardCounts();
+      setCounts(next);
+    } catch {
+      // Non-fatal; KPI cards fall back to loaded page lengths.
+    }
+  }, []);
+
+  const refreshQuotations = useCallback(async () => {
+    const res = await listQuotationsPage(PAGE_SIZE);
+    setQuotations(res.items);
+    setQtnCursor(res.lastDoc);
+    setQtnHasMore(res.hasMore);
+  }, []);
+
+  const refreshBookings = useCallback(async () => {
+    const res = await listBookingsPage(PAGE_SIZE);
+    setBookings(res.items);
+    setBkgCursor(res.lastDoc);
+    setBkgHasMore(res.hasMore);
+  }, []);
+
+  const refreshPayments = useCallback(async () => {
+    const res = await listPaymentsPage(PAGE_SIZE);
+    setPayments(res.items);
+    setPayCursor(res.lastDoc);
+    setPayHasMore(res.hasMore);
+  }, []);
+
+  const refreshServices = useCallback(async () => {
+    setServices(await fetchAllServices());
+  }, []);
+
+  const refreshProjects = useCallback(async () => {
+    setProjects(await fetchAllProjects());
+  }, []);
+
+  const refreshAuditLogs = useCallback(async () => {
+    const res = await listAuditLogsPage(PAGE_SIZE).catch(() => ({
+      items: [] as AuditLogRow[],
+      lastDoc: null,
+      hasMore: false,
+    }));
+    setAuditLogs(res.items);
+    setAudCursor(res.lastDoc);
+    setAudHasMore(res.hasMore);
+  }, []);
+
   const loadAdminData = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [enq, qtn, bkg, pay, srv, prj, aud] = await Promise.all([
-        listEnquiries(),
-        listQuotations(),
-        listBookings(),
-        listPayments(),
-        fetchPublicServices(),
-        fetchPublicProjects(),
-        listAuditLogs().catch(() => [] as AuditLogRow[]),
+      const [cnt, qtnRes, bkgRes, payRes, srv, prj, audRes] = await Promise.all([
+        fetchDashboardCounts().catch(() => null),
+        listQuotationsPage(PAGE_SIZE),
+        listBookingsPage(PAGE_SIZE),
+        listPaymentsPage(PAGE_SIZE),
+        fetchAllServices(),
+        fetchAllProjects(),
+        listAuditLogsPage(PAGE_SIZE).catch(() => ({ items: [] as AuditLogRow[], lastDoc: null, hasMore: false })),
       ]);
-      setEnquiries(enq);
-      setQuotations(qtn);
-      setBookings(bkg);
-      setPayments(pay);
+      if (cnt) setCounts(cnt);
+      setQuotations(qtnRes.items);
+      setQtnCursor(qtnRes.lastDoc);
+      setQtnHasMore(qtnRes.hasMore);
+      setBookings(bkgRes.items);
+      setBkgCursor(bkgRes.lastDoc);
+      setBkgHasMore(bkgRes.hasMore);
+      setPayments(payRes.items);
+      setPayCursor(payRes.lastDoc);
+      setPayHasMore(payRes.hasMore);
       setServices(srv);
       setProjects(prj);
-      setAuditLogs(aud);
-      computeDashboardMetrics(enq, qtn, bkg, pay);
+      setAuditLogs(audRes.items);
+      setAudCursor(audRes.lastDoc);
+      setAudHasMore(audRes.hasMore);
     } catch (err) {
       setNotice({
         type: 'err',
@@ -325,25 +408,122 @@ export function AdminDashboardPage() {
     } finally {
       setRefreshing(false);
     }
-  }, [computeDashboardMetrics]);
+  }, []);
+
+  const handleLoadMoreEnquiries = async () => {
+    if (!enqHasMore || !enqCursor || enqLoadingMore) return;
+    setEnqLoadingMore(true);
+    try {
+      const res = await listEnquiriesPage(PAGE_SIZE, enqCursor);
+      setEnquiries((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...res.items.filter((x) => !seen.has(x.id))];
+      });
+      setEnqCursor(res.lastDoc);
+      setEnqHasMore(res.hasMore);
+      enqPaginatedRef.current = true;
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to load more enquiries.' });
+    } finally {
+      setEnqLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreQuotations = async () => {
+    if (!qtnHasMore || !qtnCursor || qtnLoadingMore) return;
+    setQtnLoadingMore(true);
+    try {
+      const res = await listQuotationsPage(PAGE_SIZE, qtnCursor);
+      setQuotations((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...res.items.filter((x) => !seen.has(x.id))];
+      });
+      setQtnCursor(res.lastDoc);
+      setQtnHasMore(res.hasMore);
+    } finally {
+      setQtnLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreBookings = async () => {
+    if (!bkgHasMore || !bkgCursor || bkgLoadingMore) return;
+    setBkgLoadingMore(true);
+    try {
+      const res = await listBookingsPage(PAGE_SIZE, bkgCursor);
+      setBookings((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...res.items.filter((x) => !seen.has(x.id))];
+      });
+      setBkgCursor(res.lastDoc);
+      setBkgHasMore(res.hasMore);
+    } finally {
+      setBkgLoadingMore(false);
+    }
+  };
+
+  const handleLoadMorePayments = async () => {
+    if (!payHasMore || !payCursor || payLoadingMore) return;
+    setPayLoadingMore(true);
+    try {
+      const res = await listPaymentsPage(PAGE_SIZE, payCursor);
+      setPayments((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...res.items.filter((x) => !seen.has(x.id))];
+      });
+      setPayCursor(res.lastDoc);
+      setPayHasMore(res.hasMore);
+    } finally {
+      setPayLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreAuditLogs = async () => {
+    if (!audHasMore || !audCursor || audLoadingMore) return;
+    setAudLoadingMore(true);
+    try {
+      const res = await listAuditLogsPage(PAGE_SIZE, audCursor);
+      setAuditLogs((prev) => {
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...res.items.filter((x) => !seen.has(x.id))];
+      });
+      setAudCursor(res.lastDoc);
+      setAudHasMore(res.hasMore);
+    } finally {
+      setAudLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     if (!user || (user.role !== 'admin' && user.role !== 'staff')) return;
     void loadAdminData();
     const unsub = subscribeEnquiries(
-      (rows) => {
-        setEnquiries(rows);
+      (liveRows, meta) => {
+        setEnquiries((prev) => {
+          if (!enqPaginatedRef.current || prev.length === 0) return liveRows;
+          const liveIds = new Set(liveRows.map((r) => r.id));
+          const oldestLive = liveRows.length > 0 ? liveRows[liveRows.length - 1].createdAt : '';
+          const keptOlder = oldestLive
+            ? prev.filter((item) => !liveIds.has(item.id) && item.createdAt < oldestLive)
+            : [];
+          return [...liveRows, ...keptOlder];
+        });
+        if (!enqPaginatedRef.current) {
+          setEnqCursor(meta.lastDoc);
+          setEnqHasMore(meta.hasMore);
+        }
+        void refreshCounts();
       },
       () => {
         // Error already logged cleanly by handleFirestoreError.
-      }
+      },
+      PAGE_SIZE
     );
     return unsub;
-  }, [loadAdminData, user]);
+  }, [loadAdminData, refreshCounts, user]);
 
   useEffect(() => {
-    computeDashboardMetrics(enquiries, quotations, bookings, payments);
-  }, [enquiries, quotations, bookings, payments, computeDashboardMetrics]);
+    computeDashboardMetrics(enquiries, quotations, bookings, payments, counts);
+  }, [enquiries, quotations, bookings, payments, counts, computeDashboardMetrics]);
 
   useEffect(() => {
     if (siteContent) {
@@ -478,7 +658,10 @@ export function AdminDashboardPage() {
       touch(item.createdAt).quoted += item.totalAmount || 0;
     });
     payments
-      .filter((p) => p.status === 'captured' || p.status === 'verified' || p.status === 'paid')
+      .filter((p) => {
+        const st = String(p.status || '').toLowerCase();
+        return st === 'captured' || st === 'verified' || st === 'paid';
+      })
       .forEach((p) => {
         touch(p.createdAt).collected += p.amountInr || 0;
       });
@@ -722,7 +905,7 @@ export function AdminDashboardPage() {
       );
       setQuoteEnquiry(null);
       setNotice({ type: 'ok', text: 'Itemised quotation saved to Firestore.' });
-      await loadAdminData();
+      await Promise.all([refreshQuotations(), refreshCounts(), refreshAuditLogs()]);
       setTab('quotations');
     } catch (err) {
       setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to create quotation.' });
@@ -733,7 +916,7 @@ export function AdminDashboardPage() {
     try {
       await createBookingFromQuotationInFirestore(item, 'Chennai, Tamil Nadu', actorEmail);
       setNotice({ type: 'ok', text: `Converted ${item.quotationNumber} into a confirmed booking.` });
-      await loadAdminData();
+      await Promise.all([refreshQuotations(), refreshBookings(), refreshCounts(), refreshAuditLogs()]);
       setTab('bookings');
     } catch (err) {
       setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to convert quotation.' });
@@ -764,7 +947,7 @@ export function AdminDashboardPage() {
       setProgressBooking(null);
       setProgressForm({ title: '', stage: 'Foundation', description: '', completionPercent: 25 });
       setNotice({ type: 'ok', text: 'Progress update saved.' });
-      await loadAdminData();
+      await Promise.all([refreshBookings(), refreshAuditLogs()]);
     } catch (err) {
       setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save progress update.' });
     }
@@ -774,7 +957,7 @@ export function AdminDashboardPage() {
     try {
       await recordManualPaymentInFirestore(booking, milestoneId, 'Bank Transfer / UPI', actorEmail);
       setNotice({ type: 'ok', text: 'Milestone payment recorded.' });
-      await loadAdminData();
+      await Promise.all([refreshBookings(), refreshPayments(), refreshCounts(), refreshAuditLogs()]);
     } catch (err) {
       setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to record payment.' });
     }
@@ -783,7 +966,7 @@ export function AdminDashboardPage() {
   const handleToggleService = async (srv: Service) => {
     try {
       await upsertServiceInFirestore({ ...srv, active: !srv.active }, actorEmail);
-      await loadAdminData();
+      await Promise.all([refreshServices(), refreshAuditLogs()]);
     } catch (err) {
       setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to update service.' });
     }
@@ -823,7 +1006,7 @@ export function AdminDashboardPage() {
         summary: '',
       });
       setNotice({ type: 'ok', text: 'Project added to cloud gallery.' });
-      await loadAdminData();
+      await Promise.all([refreshProjects(), refreshAuditLogs()]);
     } catch (err) {
       setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save project.' });
     }
@@ -889,10 +1072,10 @@ export function AdminDashboardPage() {
     {
       title: 'OPERATIONS',
       items: [
-        { key: 'enquiries', label: 'Enquiries', icon: Inbox, count: enquiries.length },
-        { key: 'quotations', label: 'Quotations', icon: FileSpreadsheet, count: quotations.length },
-        { key: 'bookings', label: 'Bookings', icon: HardHat, count: bookings.length },
-        { key: 'payments', label: 'Payments', icon: CreditCard, count: payments.length },
+        { key: 'enquiries', label: 'Enquiries', icon: Inbox, count: counts?.totalEnquiries ?? enquiries.length },
+        { key: 'quotations', label: 'Quotations', icon: FileSpreadsheet, count: counts?.totalQuotations ?? quotations.length },
+        { key: 'bookings', label: 'Bookings', icon: HardHat, count: counts?.totalBookings ?? bookings.length },
+        { key: 'payments', label: 'Payments', icon: CreditCard, count: counts?.totalPayments ?? payments.length },
         { key: 'customers', label: 'Customers', icon: Users, count: customers.length },
       ],
     },
@@ -1565,6 +1748,18 @@ export function AdminDashboardPage() {
                   </div>
                 ))
               )}
+              {enqHasMore && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    disabled={enqLoadingMore}
+                    onClick={handleLoadMoreEnquiries}
+                    className="rounded-md border border-[#D4CEC4] bg-white px-5 py-2 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] disabled:opacity-50"
+                  >
+                    {enqLoadingMore ? 'Loading more enquiries...' : 'Load More Enquiries'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1613,6 +1808,18 @@ export function AdminDashboardPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {qtnHasMore && (
+                <div className="mt-4 flex justify-center">
+                  <button
+                    type="button"
+                    disabled={qtnLoadingMore}
+                    onClick={handleLoadMoreQuotations}
+                    className="rounded-md border border-[#D4CEC4] bg-white px-5 py-2 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] disabled:opacity-50"
+                  >
+                    {qtnLoadingMore ? 'Loading more quotations...' : 'Load More Quotations'}
+                  </button>
                 </div>
               )}
             </div>
@@ -1686,17 +1893,29 @@ export function AdminDashboardPage() {
                             editable
                             label={`${b.bookingNumber} · Site Coordinates`}
                             heightClass="h-[260px]"
-                            onChange={async (coords) => {
-                              await updateBookingInFirestore(b.id, { siteCoordinates: coords }, actorEmail);
-                              await loadAdminData();
-                              setNotice({ type: 'ok', text: `Updated site coordinates for ${b.bookingNumber}.` });
-                            }}
+                              onChange={async (coords) => {
+                                await updateBookingInFirestore(b.id, { siteCoordinates: coords }, actorEmail);
+                                await Promise.all([refreshBookings(), refreshAuditLogs()]);
+                                setNotice({ type: 'ok', text: `Updated site coordinates for ${b.bookingNumber}.` });
+                              }}
                           />
                         </div>
                       )}
                     </div>
                   </div>
                 ))
+              )}
+              {bkgHasMore && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    disabled={bkgLoadingMore}
+                    onClick={handleLoadMoreBookings}
+                    className="rounded-md border border-[#D4CEC4] bg-white px-5 py-2 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] disabled:opacity-50"
+                  >
+                    {bkgLoadingMore ? 'Loading more bookings...' : 'Load More Bookings'}
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -1736,6 +1955,18 @@ export function AdminDashboardPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {payHasMore && (
+                <div className="mt-4 flex justify-center">
+                  <button
+                    type="button"
+                    disabled={payLoadingMore}
+                    onClick={handleLoadMorePayments}
+                    className="rounded-md border border-[#D4CEC4] bg-white px-5 py-2 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] disabled:opacity-50"
+                  >
+                    {payLoadingMore ? 'Loading more payments...' : 'Load More Payments'}
+                  </button>
                 </div>
               )}
             </div>
@@ -1969,6 +2200,18 @@ export function AdminDashboardPage() {
                       </span>
                     </div>
                   ))}
+                </div>
+              )}
+              {audHasMore && (
+                <div className="mt-4 flex justify-center">
+                  <button
+                    type="button"
+                    disabled={audLoadingMore}
+                    onClick={handleLoadMoreAuditLogs}
+                    className="rounded-md border border-[#D4CEC4] bg-white px-5 py-2 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] disabled:opacity-50"
+                  >
+                    {audLoadingMore ? 'Loading more audit events...' : 'Load More Audit Logs'}
+                  </button>
                 </div>
               )}
             </div>

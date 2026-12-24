@@ -5,7 +5,7 @@ import { DEFAULT_CHENNAI_COORDS, LatLngPoint, SiteLocationMap } from '../compone
 import { useAuth } from '../context/AuthContext';
 import { STATIC_SERVICES } from '../data/staticCatalog';
 import { isQuotaExceededError } from '../services/firebase';
-import { createEnquiryInFirestore, fetchPublicServices } from '../services/firestoreData';
+import { createEnquiryInFirestore, fetchActiveServices } from '../services/firestoreData';
 import { Service } from '../types';
 import { buildWhatsappUrl } from '../utils/format';
 
@@ -67,8 +67,8 @@ export function QuotePage() {
 
   useEffect(() => {
     let active = true;
-    fetchPublicServices().then((list) => {
-      if (active) setServices(list.filter((s) => s.active !== false));
+    fetchActiveServices().then((list) => {
+      if (active) setServices(list);
     });
     return () => {
       active = false;

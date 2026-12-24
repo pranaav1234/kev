@@ -5,7 +5,7 @@ import { ArrowRight, ChevronDown, ShieldCheck } from 'lucide-react';
 import { ArchImage } from '../components/ArchImage';
 import { useAuth } from '../context/AuthContext';
 import { STATIC_PROJECTS, STATIC_REVIEWS, STATIC_SERVICES } from '../data/staticCatalog';
-import { fetchPublicProjects, fetchPublicReviews, fetchPublicServices } from '../services/firestoreData';
+import { fetchFeaturedProjects, fetchFeaturedServices, fetchPublicReviews } from '../services/firestoreData';
 import { Project, Review, Service } from '../types';
 import { formatSqFt } from '../utils/format';
 
@@ -67,13 +67,18 @@ export function HomePage() {
   const [openFaq, setOpenFaq] = useState<string | null>('faq-01');
 
   useEffect(() => {
-    Promise.all([fetchPublicServices(), fetchPublicProjects(), fetchPublicReviews()]).then(
+    let active = true;
+    Promise.all([fetchFeaturedServices(5), fetchFeaturedProjects(3), fetchPublicReviews(3)]).then(
       ([srvList, prjList, revList]) => {
-        setServices(srvList.filter((s) => s.featured && s.active !== false).slice(0, 5));
-        setProjects(prjList.slice(0, 3));
+        if (!active) return;
+        setServices(srvList);
+        setProjects(prjList);
         setReviews(revList);
       }
     );
+    return () => {
+      active = false;
+    };
   }, []);
 
   const stats = siteContent?.stats || [

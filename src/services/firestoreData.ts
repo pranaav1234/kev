@@ -1,9 +1,14 @@
 import {
+  DocumentData,
+  QueryConstraint,
+  QueryDocumentSnapshot,
   Timestamp,
+  WriteBatch,
   addDoc,
   collection,
-  deleteDoc,
   doc,
+  documentId,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -11,8 +16,8 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
+  startAfter,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { STATIC_PROJECTS, STATIC_REVIEWS, STATIC_SERVICES, STATIC_SITE_CONTENT } from '../data/staticCatalog';
@@ -29,7 +34,27 @@ import {
   Service,
   SiteContent,
 } from '../types';
-import { BOOTSTRAP_ADMIN_EMAIL, OperationType, db, handleFirestoreError } from './firebase';
+import { BOOTSTRAP_ADMIN_EMAIL, OperationType, auth, db, handleFirestoreError } from './firebase';
+
+export const PAGE_SIZE = 25;
+const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export type FirestoreCursor = QueryDocumentSnapshot<DocumentData> | null;
+
+export interface PageResult<T> {
+  items: T[];
+  lastDoc: FirestoreCursor;
+  hasMore: boolean;
+}
+
+export interface DashboardCounts {
+  totalEnquiries: number;
+  newEnquiries: number;
+  totalQuotations: number;
+  totalBookings: number;
+  totalPayments: number;
+  totalContactMessages: number;
+}
 
 export interface ContactMessageRecord {
   id: string;
@@ -52,6 +77,38 @@ export interface AuditLogRecord {
   createdAt: string;
 }
 
+// -----------------------------------------------------------------------------
+// Lightweight In-Memory TTL Cache for Public Catalog Reads
+// -----------------------------------------------------------------------------
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const catalogCache = new Map<string, CacheEntry<unknown>>();
+
+function getCached<T>(key: string): T | null {
+  const entry = catalogCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    catalogCache.delete(key);
+    return null;
+  }
+  return entry.value as T;
+}
+
+function setCached<T>(key: string, value: T): T {
+  catalogCache.set(key, { value, expiresAt: Date.now() + CATALOG_CACHE_TTL_MS });
+  return value;
+}
+
+export function invalidateCatalogCache(): void {
+  catalogCache.clear();
+}
+
+// -----------------------------------------------------------------------------
+// Helpers
+// -----------------------------------------------------------------------------
 function toIsoString(value: unknown): string {
   if (value instanceof Timestamp) return value.toDate().toISOString();
   if (typeof value === 'string' && value.length > 0) return value;
@@ -84,6 +141,43 @@ function makeEnquiryNumber(): string {
   return `KB-ENQ-${year}-${suffix}`;
 }
 
+function resolveActorEmail(actorEmail: string): string {
+  return auth.currentUser?.email || clampStr(actorEmail, 160);
+}
+
+function appendAuditToBatch(
+  batch: WriteBatch,
+  actorEmail: string,
+  action: string,
+  entityType: string,
+  entityId: string,
+  details: string
+): void {
+  const auditRef = doc(collection(db, 'auditLogs'));
+  batch.set(auditRef, {
+    actorEmail: clampStr(resolveActorEmail(actorEmail), 160),
+    action: clampStr(action, 80),
+    entityType: clampStr(entityType, 60),
+    entityId: clampStr(entityId, 128),
+    details: clampStr(details, 1000),
+    createdAt: serverTimestamp(),
+  });
+}
+
+function slicePage<T>(
+  docs: QueryDocumentSnapshot<DocumentData>[],
+  pageSize: number,
+  mapper: (id: string, raw: Record<string, unknown>) => T
+): PageResult<T> {
+  const hasMore = docs.length > pageSize;
+  const pageDocs = hasMore ? docs.slice(0, pageSize) : docs;
+  return {
+    items: pageDocs.map((d) => mapper(d.id, d.data() as Record<string, unknown>)),
+    lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+    hasMore,
+  };
+}
+
 export async function checkIsFirestoreAdmin(uid: string, email: string | null, emailVerified: boolean): Promise<boolean> {
   if (!emailVerified) return false;
   if (email && email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) return true;
@@ -96,57 +190,243 @@ export async function checkIsFirestoreAdmin(uid: string, email: string | null, e
 }
 
 // -----------------------------------------------------------------------------
-// Public Catalog Reads (with instant static fallback)
+// Public Catalog Reads (Scoped Queries + 5-Min TTL Cache + Static Fallback)
 // -----------------------------------------------------------------------------
-export async function fetchPublicServices(): Promise<Service[]> {
+export async function fetchFeaturedServices(count = 5): Promise<Service[]> {
+  const cacheKey = `services:featured:${count}`;
+  const cached = getCached<Service[]>(cacheKey);
+  if (cached) return cached;
+
   try {
-    const q = query(collection(db, 'services'), limit(60));
+    const q = query(
+      collection(db, 'services'),
+      where('active', '==', true),
+      where('featured', '==', true),
+      orderBy('displayOrder', 'asc'),
+      limit(count)
+    );
     const snap = await getDocs(q);
-    if (snap.empty) return STATIC_SERVICES;
-    return snap.docs
-      .map((d) => ({ ...(d.data() as Service), id: d.id }))
-      .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+    if (snap.empty) {
+      return STATIC_SERVICES.filter((s) => s.active !== false && s.featured).slice(0, count);
+    }
+    return setCached(
+      cacheKey,
+      snap.docs.map((d) => ({ ...(d.data() as Service), id: d.id }))
+    );
   } catch {
-    return STATIC_SERVICES;
+    return STATIC_SERVICES.filter((s) => s.active !== false && s.featured).slice(0, count);
   }
 }
 
-export async function fetchPublicProjects(): Promise<Project[]> {
+export async function fetchActiveServices(maxItems = 30): Promise<Service[]> {
+  const cacheKey = `services:active:${maxItems}`;
+  const cached = getCached<Service[]>(cacheKey);
+  if (cached) return cached;
+
   try {
-    const q = query(collection(db, 'projects'), limit(60));
+    const q = query(
+      collection(db, 'services'),
+      where('active', '==', true),
+      orderBy('displayOrder', 'asc'),
+      limit(maxItems)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return STATIC_SERVICES.filter((s) => s.active !== false);
+    return setCached(
+      cacheKey,
+      snap.docs.map((d) => ({ ...(d.data() as Service), id: d.id }))
+    );
+  } catch {
+    return STATIC_SERVICES.filter((s) => s.active !== false);
+  }
+}
+
+// Backwards-compatible alias for active public services
+export async function fetchPublicServices(): Promise<Service[]> {
+  return fetchActiveServices();
+}
+
+// Admin-only read including inactive services
+export async function fetchAllServices(maxItems = 60): Promise<Service[]> {
+  const path = 'services';
+  try {
+    const q = query(collection(db, path), orderBy('displayOrder', 'asc'), limit(maxItems));
+    const snap = await getDocs(q);
+    if (snap.empty) return STATIC_SERVICES;
+    return snap.docs.map((d) => ({ ...(d.data() as Service), id: d.id }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchFeaturedProjects(count = 3): Promise<Project[]> {
+  const cacheKey = `projects:featured:${count}`;
+  const cached = getCached<Project[]>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const q = query(
+      collection(db, 'projects'),
+      where('featured', '==', true),
+      orderBy('completionYear', 'desc'),
+      limit(count)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return STATIC_PROJECTS.filter((p) => p.featured).slice(0, count);
+    return setCached(
+      cacheKey,
+      snap.docs.map((d) => ({ ...(d.data() as Project), id: d.id }))
+    );
+  } catch {
+    return STATIC_PROJECTS.filter((p) => p.featured).slice(0, count);
+  }
+}
+
+export async function fetchProjectsPage(options: {
+  category?: string;
+  status?: string;
+  pageSize?: number;
+  cursor?: FirestoreCursor;
+}): Promise<PageResult<Project>> {
+  const pageSize = options.pageSize ?? 6;
+  const category = options.category && options.category !== 'All' ? options.category : null;
+  const status = options.status && options.status !== 'All' ? options.status : null;
+  const isFirstPage = !options.cursor;
+  const cacheKey = isFirstPage ? `projects:page:${category ?? 'all'}:${status ?? 'all'}:${pageSize}` : '';
+
+  if (cacheKey) {
+    const cached = getCached<PageResult<Project>>(cacheKey);
+    if (cached) return cached;
+  }
+
+  const staticFallback = (): PageResult<Project> => {
+    const filtered = STATIC_PROJECTS.filter((p) => {
+      const cOk = !category || p.category === category;
+      const sOk = !status || p.status === status;
+      return cOk && sOk;
+    }).sort((a, b) => String(b.completionYear).localeCompare(String(a.completionYear)));
+    return {
+      items: filtered.slice(0, pageSize),
+      lastDoc: null,
+      hasMore: false,
+    };
+  };
+
+  try {
+    const constraints: QueryConstraint[] = [];
+    if (category) constraints.push(where('category', '==', category));
+    if (status) constraints.push(where('status', '==', status));
+    constraints.push(orderBy('completionYear', 'desc'), orderBy(documentId(), 'desc'));
+    if (options.cursor) constraints.push(startAfter(options.cursor));
+    constraints.push(limit(pageSize + 1));
+
+    const snap = await getDocs(query(collection(db, 'projects'), ...constraints));
+    if (snap.empty && isFirstPage) {
+      return staticFallback();
+    }
+    const result = slicePage(snap.docs, pageSize, (id, raw) => ({ ...(raw as unknown as Project), id }));
+    if (cacheKey) setCached(cacheKey, result);
+    return result;
+  } catch {
+    return isFirstPage ? staticFallback() : { items: [], lastDoc: null, hasMore: false };
+  }
+}
+
+export async function fetchProjectBySlug(slug: string): Promise<Project | null> {
+  const cleanSlug = slug.trim().toLowerCase();
+  if (!cleanSlug) return null;
+  const cacheKey = `projects:slug:${cleanSlug}`;
+  const cached = getCached<Project | null>(cacheKey);
+  if (cached !== null) return cached;
+
+  try {
+    const q = query(collection(db, 'projects'), where('slug', '==', cleanSlug), limit(1));
+    const snap = await getDocs(q);
+    if (snap.empty) {
+      return STATIC_PROJECTS.find((p) => p.slug === cleanSlug) || null;
+    }
+    const d = snap.docs[0];
+    return setCached(cacheKey, { ...(d.data() as Project), id: d.id });
+  } catch {
+    return STATIC_PROJECTS.find((p) => p.slug === cleanSlug) || null;
+  }
+}
+
+// Admin-only bounded read for Catalog tab
+export async function fetchAllProjects(maxItems = 60): Promise<Project[]> {
+  const path = 'projects';
+  try {
+    const q = query(collection(db, path), orderBy('completionYear', 'desc'), limit(maxItems));
     const snap = await getDocs(q);
     if (snap.empty) return STATIC_PROJECTS;
     return snap.docs.map((d) => ({ ...(d.data() as Project), id: d.id }));
-  } catch {
-    return STATIC_PROJECTS;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
-export async function fetchPublicReviews(): Promise<Review[]> {
+export async function fetchPublicReviews(count = 10): Promise<Review[]> {
+  const cacheKey = `reviews:${count}`;
+  const cached = getCached<Review[]>(cacheKey);
+  if (cached) return cached;
+
   try {
-    const q = query(collection(db, 'reviews'), limit(30));
+    const q = query(collection(db, 'reviews'), limit(count));
     const snap = await getDocs(q);
-    if (snap.empty) return STATIC_REVIEWS;
-    return snap.docs.map((d) => ({ ...(d.data() as Review), id: d.id }));
+    if (snap.empty) return STATIC_REVIEWS.slice(0, count);
+    return setCached(
+      cacheKey,
+      snap.docs.map((d) => ({ ...(d.data() as Review), id: d.id }))
+    );
   } catch {
-    return STATIC_REVIEWS;
+    return STATIC_REVIEWS.slice(0, count);
   }
 }
 
 export async function fetchPublicSiteContent(): Promise<SiteContent> {
+  const cacheKey = 'siteContent:main';
+  const cached = getCached<SiteContent>(cacheKey);
+  if (cached) return cached;
+
   try {
     const snap = await getDoc(doc(db, 'siteContent', 'main'));
     if (!snap.exists()) return STATIC_SITE_CONTENT;
     const data = snap.data() as Partial<SiteContent>;
-    return {
+    return setCached(cacheKey, {
       ...STATIC_SITE_CONTENT,
       ...data,
       stats: Array.isArray(data.stats) && data.stats.length ? data.stats : STATIC_SITE_CONTENT.stats,
       faqs: Array.isArray(data.faqs) && data.faqs.length ? data.faqs : STATIC_SITE_CONTENT.faqs,
       team: Array.isArray(data.team) && data.team.length ? data.team : STATIC_SITE_CONTENT.team,
-    };
+    });
   } catch {
     return STATIC_SITE_CONTENT;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Admin Aggregate Counts (Server-side COUNT without reading documents)
+// -----------------------------------------------------------------------------
+export async function fetchDashboardCounts(): Promise<DashboardCounts> {
+  try {
+    const [enqTotal, enqNew, qtnTotal, bkgTotal, payTotal, msgTotal] = await Promise.all([
+      getCountFromServer(collection(db, 'enquiries')),
+      getCountFromServer(query(collection(db, 'enquiries'), where('status', '==', 'New'))),
+      getCountFromServer(collection(db, 'quotations')),
+      getCountFromServer(collection(db, 'bookings')),
+      getCountFromServer(collection(db, 'payments')),
+      getCountFromServer(collection(db, 'contactMessages')),
+    ]);
+    return {
+      totalEnquiries: enqTotal.data().count,
+      newEnquiries: enqNew.data().count,
+      totalQuotations: qtnTotal.data().count,
+      totalBookings: bkgTotal.data().count,
+      totalPayments: payTotal.data().count,
+      totalContactMessages: msgTotal.data().count,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'enquiries');
   }
 }
 
@@ -266,31 +546,7 @@ export async function createContactMessageInFirestore(input: {
 }
 
 // -----------------------------------------------------------------------------
-// Admin Audit Helper
-// -----------------------------------------------------------------------------
-export async function logAdminAudit(
-  actorEmail: string,
-  action: string,
-  entityType: string,
-  entityId: string,
-  details: string
-): Promise<void> {
-  try {
-    await addDoc(collection(db, 'auditLogs'), {
-      actorEmail: clampStr(actorEmail, 160),
-      action: clampStr(action, 80),
-      entityType: clampStr(entityType, 60),
-      entityId: clampStr(entityId, 128),
-      details: clampStr(details, 1000),
-      createdAt: serverTimestamp(),
-    });
-  } catch {
-    // Non-blocking audit logging failure should not break primary admin UX.
-  }
-}
-
-// -----------------------------------------------------------------------------
-// Admin Enquiries (Live Sync + CRUD)
+// Admin Enquiries (Bounded Live Page 1 + Deterministic Pagination + Batched Writes)
 // -----------------------------------------------------------------------------
 function mapEnquiryDoc(id: string, raw: Record<string, unknown>): Enquiry {
   return {
@@ -312,16 +568,22 @@ function mapEnquiryDoc(id: string, raw: Record<string, unknown>): Enquiry {
 }
 
 export function subscribeEnquiries(
-  onData: (rows: Enquiry[]) => void,
-  onError: (err: unknown) => void
+  onData: (rows: Enquiry[], meta: { lastDoc: FirestoreCursor; hasMore: boolean }) => void,
+  onError: (err: unknown) => void,
+  pageSize = PAGE_SIZE
 ): () => void {
   const path = 'enquiries';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
+  const q = query(
+    collection(db, path),
+    orderBy('createdAt', 'desc'),
+    orderBy(documentId(), 'desc'),
+    limit(pageSize + 1)
+  );
   return onSnapshot(
     q,
     (snap) => {
-      const rows = snap.docs.map((d) => mapEnquiryDoc(d.id, d.data() as Record<string, unknown>));
-      onData(rows);
+      const result = slicePage(snap.docs, pageSize, mapEnquiryDoc);
+      onData(result.items, { lastDoc: result.lastDoc, hasMore: result.hasMore });
     },
     (error) => {
       try {
@@ -333,12 +595,14 @@ export function subscribeEnquiries(
   );
 }
 
-export async function listEnquiries(): Promise<Enquiry[]> {
+export async function listEnquiriesPage(pageSize = PAGE_SIZE, cursor: FirestoreCursor = null): Promise<PageResult<Enquiry>> {
   const path = 'enquiries';
   try {
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => mapEnquiryDoc(d.id, d.data() as Record<string, unknown>));
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')];
+    if (cursor) constraints.push(startAfter(cursor));
+    constraints.push(limit(pageSize + 1));
+    const snap = await getDocs(query(collection(db, path), ...constraints));
+    return slicePage(snap.docs, pageSize, mapEnquiryDoc);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -355,8 +619,10 @@ export async function updateEnquiryInFirestore(
   if (patch.assignedStaff !== undefined) safePatch.assignedStaff = clampStr(patch.assignedStaff, 120);
   if (patch.internalNotes !== undefined) safePatch.internalNotes = clampStr(patch.internalNotes, 2000);
   try {
-    await updateDoc(doc(db, 'enquiries', id), safePatch);
-    await logAdminAudit(actorEmail, 'ENQUIRY_UPDATED', 'enquiry', id, `Updated enquiry (${Object.keys(patch).join(', ')})`);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'enquiries', id), safePatch);
+    appendAuditToBatch(batch, actorEmail, 'ENQUIRY_UPDATED', 'enquiry', id, `Updated enquiry (${Object.keys(patch).join(', ')})`);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -365,34 +631,42 @@ export async function updateEnquiryInFirestore(
 export async function deleteEnquiryInFirestore(id: string, actorEmail: string): Promise<void> {
   const path = `enquiries/${id}`;
   try {
-    await deleteDoc(doc(db, 'enquiries', id));
-    await logAdminAudit(actorEmail, 'ENQUIRY_DELETED', 'enquiry', id, 'Deleted enquiry record');
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'enquiries', id));
+    appendAuditToBatch(batch, actorEmail, 'ENQUIRY_DELETED', 'enquiry', id, 'Deleted enquiry record');
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
 // -----------------------------------------------------------------------------
-// Admin Contact Messages
+// Admin Contact Messages (Paginated + Batched Writes)
 // -----------------------------------------------------------------------------
-export async function listContactMessages(): Promise<ContactMessageRecord[]> {
+function mapContactMessageDoc(id: string, data: Record<string, unknown>): ContactMessageRecord {
+  return {
+    id,
+    name: String(data.name || ''),
+    email: String(data.email || ''),
+    phone: String(data.phone || ''),
+    subject: String(data.subject || ''),
+    message: String(data.message || ''),
+    status: (data.status as ContactMessageRecord['status']) || 'New',
+    createdAt: toIsoString(data.createdAt),
+  };
+}
+
+export async function listContactMessagesPage(
+  pageSize = PAGE_SIZE,
+  cursor: FirestoreCursor = null
+): Promise<PageResult<ContactMessageRecord>> {
   const path = 'contactMessages';
   try {
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const data = d.data() as Record<string, unknown>;
-      return {
-        id: d.id,
-        name: String(data.name || ''),
-        email: String(data.email || ''),
-        phone: String(data.phone || ''),
-        subject: String(data.subject || ''),
-        message: String(data.message || ''),
-        status: (data.status as ContactMessageRecord['status']) || 'New',
-        createdAt: toIsoString(data.createdAt),
-      };
-    });
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')];
+    if (cursor) constraints.push(startAfter(cursor));
+    constraints.push(limit(pageSize + 1));
+    const snap = await getDocs(query(collection(db, path), ...constraints));
+    return slicePage(snap.docs, pageSize, mapContactMessageDoc);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -405,8 +679,10 @@ export async function updateContactMessageStatus(
 ): Promise<void> {
   const path = `contactMessages/${id}`;
   try {
-    await updateDoc(doc(db, 'contactMessages', id), { status });
-    await logAdminAudit(actorEmail, 'CONTACT_STATUS_UPDATED', 'contactMessage', id, `Marked message as ${status}`);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'contactMessages', id), { status });
+    appendAuditToBatch(batch, actorEmail, 'CONTACT_STATUS_UPDATED', 'contactMessage', id, `Marked message as ${status}`);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -415,15 +691,17 @@ export async function updateContactMessageStatus(
 export async function deleteContactMessage(id: string, actorEmail: string): Promise<void> {
   const path = `contactMessages/${id}`;
   try {
-    await deleteDoc(doc(db, 'contactMessages', id));
-    await logAdminAudit(actorEmail, 'CONTACT_DELETED', 'contactMessage', id, 'Deleted contact message');
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'contactMessages', id));
+    appendAuditToBatch(batch, actorEmail, 'CONTACT_DELETED', 'contactMessage', id, 'Deleted contact message');
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
 // -----------------------------------------------------------------------------
-// Admin Quotations
+// Admin Quotations (Paginated + Atomic Batched Writes)
 // -----------------------------------------------------------------------------
 function mapQuotationDoc(id: string, raw: Record<string, unknown>): Quotation {
   return {
@@ -459,12 +737,17 @@ function mapQuotationDoc(id: string, raw: Record<string, unknown>): Quotation {
   };
 }
 
-export async function listQuotations(): Promise<Quotation[]> {
+export async function listQuotationsPage(
+  pageSize = PAGE_SIZE,
+  cursor: FirestoreCursor = null
+): Promise<PageResult<Quotation>> {
   const path = 'quotations';
   try {
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => mapQuotationDoc(d.id, d.data() as Record<string, unknown>));
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')];
+    if (cursor) constraints.push(startAfter(cursor));
+    constraints.push(limit(pageSize + 1));
+    const snap = await getDocs(query(collection(db, path), ...constraints));
+    return slicePage(snap.docs, pageSize, mapQuotationDoc);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -543,13 +826,16 @@ export async function createQuotationInFirestore(
   };
 
   try {
-    const ref = await addDoc(collection(db, path), docData);
-    await updateDoc(doc(db, 'enquiries', enquiry.id), {
+    const quotationRef = doc(collection(db, path));
+    const batch = writeBatch(db);
+    batch.set(quotationRef, docData);
+    batch.update(doc(db, 'enquiries', enquiry.id), {
       status: 'Quoted',
       updatedAt: serverTimestamp(),
     });
-    await logAdminAudit(actorEmail, 'QUOTATION_CREATED', 'quotation', ref.id, `Issued ${quotationNumber} for ${enquiry.enquiryNumber}`);
-    return mapQuotationDoc(ref.id, { ...docData, createdAt: new Date().toISOString() });
+    appendAuditToBatch(batch, actorEmail, 'QUOTATION_CREATED', 'quotation', quotationRef.id, `Issued ${quotationNumber} for ${enquiry.enquiryNumber}`);
+    await batch.commit();
+    return mapQuotationDoc(quotationRef.id, { ...docData, createdAt: new Date().toISOString() });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -562,15 +848,17 @@ export async function updateQuotationStatusInFirestore(
 ): Promise<void> {
   const path = `quotations/${id}`;
   try {
-    await updateDoc(doc(db, 'quotations', id), { status, updatedAt: serverTimestamp() });
-    await logAdminAudit(actorEmail, 'QUOTATION_STATUS_UPDATED', 'quotation', id, `Status set to ${status}`);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'quotations', id), { status, updatedAt: serverTimestamp() });
+    appendAuditToBatch(batch, actorEmail, 'QUOTATION_STATUS_UPDATED', 'quotation', id, `Status set to ${status}`);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
 // -----------------------------------------------------------------------------
-// Admin Bookings & Progress Tracking
+// Admin Bookings & Progress Tracking (Paginated + Atomic Batched Writes)
 // -----------------------------------------------------------------------------
 function mapBookingDoc(id: string, raw: Record<string, unknown>): Booking {
   return {
@@ -595,12 +883,17 @@ function mapBookingDoc(id: string, raw: Record<string, unknown>): Booking {
   };
 }
 
-export async function listBookings(): Promise<Booking[]> {
+export async function listBookingsPage(
+  pageSize = PAGE_SIZE,
+  cursor: FirestoreCursor = null
+): Promise<PageResult<Booking>> {
   const path = 'bookings';
   try {
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => mapBookingDoc(d.id, d.data() as Record<string, unknown>));
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')];
+    if (cursor) constraints.push(startAfter(cursor));
+    constraints.push(limit(pageSize + 1));
+    const snap = await getDocs(query(collection(db, path), ...constraints));
+    return slicePage(snap.docs, pageSize, mapBookingDoc);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -635,19 +928,22 @@ export async function createBookingFromQuotationInFirestore(
   };
 
   try {
-    const ref = await addDoc(collection(db, path), docData);
-    await updateDoc(doc(db, 'quotations', quotation.id), {
+    const bookingRef = doc(collection(db, path));
+    const batch = writeBatch(db);
+    batch.set(bookingRef, docData);
+    batch.update(doc(db, 'quotations', quotation.id), {
       status: 'Accepted',
       updatedAt: serverTimestamp(),
     });
     if (quotation.enquiryId) {
-      await updateDoc(doc(db, 'enquiries', quotation.enquiryId), {
+      batch.update(doc(db, 'enquiries', quotation.enquiryId), {
         status: 'Converted',
         updatedAt: serverTimestamp(),
       });
     }
-    await logAdminAudit(actorEmail, 'BOOKING_CREATED', 'booking', ref.id, `Created ${bookingNumber} from ${quotation.quotationNumber}`);
-    return mapBookingDoc(ref.id, { ...docData, createdAt: new Date().toISOString() });
+    appendAuditToBatch(batch, actorEmail, 'BOOKING_CREATED', 'booking', bookingRef.id, `Created ${bookingNumber} from ${quotation.quotationNumber}`);
+    await batch.commit();
+    return mapBookingDoc(bookingRef.id, { ...docData, createdAt: new Date().toISOString() });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -670,40 +966,48 @@ export async function updateBookingInFirestore(
   if (patch.progressUpdates !== undefined) safePatch.progressUpdates = patch.progressUpdates.slice(0, 40);
   if (patch.siteCoordinates !== undefined) safePatch.siteCoordinates = patch.siteCoordinates;
   try {
-    await updateDoc(doc(db, 'bookings', id), safePatch);
-    await logAdminAudit(actorEmail, 'BOOKING_UPDATED', 'booking', id, `Updated booking (${Object.keys(patch).join(', ')})`);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'bookings', id), safePatch);
+    appendAuditToBatch(batch, actorEmail, 'BOOKING_UPDATED', 'booking', id, `Updated booking (${Object.keys(patch).join(', ')})`);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
 // -----------------------------------------------------------------------------
-// Admin Payments (Manual Milestone Recording)
+// Admin Payments (Paginated + Atomic Batched Milestone Recording)
 // -----------------------------------------------------------------------------
-export async function listPayments(): Promise<PaymentRecord[]> {
+function mapPaymentDoc(id: string, raw: Record<string, unknown>): PaymentRecord {
+  return {
+    id,
+    paymentReference: String(raw.paymentReference || id),
+    customerName: String(raw.customerName || ''),
+    bookingId: String(raw.bookingId || ''),
+    bookingNumber: String(raw.bookingNumber || ''),
+    milestoneStage: String(raw.milestoneStage || ''),
+    razorpayOrderId: String(raw.razorpayOrderId || ''),
+    razorpayPaymentId: raw.razorpayPaymentId ? String(raw.razorpayPaymentId) : undefined,
+    amountInr: Number(raw.amountInr || 0),
+    currency: 'INR' as const,
+    status: String(raw.status || 'Paid'),
+    mode: String(raw.mode || 'Bank Transfer'),
+    refundStatus: String(raw.refundStatus || 'None'),
+    createdAt: toIsoString(raw.createdAt),
+  };
+}
+
+export async function listPaymentsPage(
+  pageSize = PAGE_SIZE,
+  cursor: FirestoreCursor = null
+): Promise<PageResult<PaymentRecord>> {
   const path = 'payments';
   try {
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const raw = d.data() as Record<string, unknown>;
-      return {
-        id: d.id,
-        paymentReference: String(raw.paymentReference || d.id),
-        customerName: String(raw.customerName || ''),
-        bookingId: String(raw.bookingId || ''),
-        bookingNumber: String(raw.bookingNumber || ''),
-        milestoneStage: String(raw.milestoneStage || ''),
-        razorpayOrderId: String(raw.razorpayOrderId || ''),
-        razorpayPaymentId: raw.razorpayPaymentId ? String(raw.razorpayPaymentId) : undefined,
-        amountInr: Number(raw.amountInr || 0),
-        currency: 'INR' as const,
-        status: String(raw.status || 'Paid'),
-        mode: String(raw.mode || 'Bank Transfer'),
-        refundStatus: String(raw.refundStatus || 'None'),
-        createdAt: toIsoString(raw.createdAt),
-      };
-    });
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')];
+    if (cursor) constraints.push(startAfter(cursor));
+    constraints.push(limit(pageSize + 1));
+    const snap = await getDocs(query(collection(db, path), ...constraints));
+    return slicePage(snap.docs, pageSize, mapPaymentDoc);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -728,7 +1032,9 @@ export async function recordManualPaymentInFirestore(
     .reduce((sum, m) => sum + Number(m.amount || 0), 0);
 
   try {
-    await addDoc(collection(db, 'payments'), {
+    const paymentRef = doc(collection(db, 'payments'));
+    const batch = writeBatch(db);
+    batch.set(paymentRef, {
       paymentReference,
       customerName: clampStr(booking.customerName, 140),
       bookingId: booking.id,
@@ -741,44 +1047,51 @@ export async function recordManualPaymentInFirestore(
       refundStatus: 'None',
       createdAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'bookings', booking.id), {
+    batch.update(doc(db, 'bookings', booking.id), {
       paymentSchedule: updatedSchedule,
       paidAmount: newPaidAmount,
       updatedAt: serverTimestamp(),
     });
-    await logAdminAudit(actorEmail, 'PAYMENT_RECORDED', 'payment', paymentReference, `Recorded ₹${ms.amount} for ${booking.bookingNumber}`);
+    appendAuditToBatch(batch, actorEmail, 'PAYMENT_RECORDED', 'payment', paymentReference, `Recorded ₹${ms.amount} for ${booking.bookingNumber}`);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'payments');
   }
 }
 
 // -----------------------------------------------------------------------------
-// Admin Audit Logs
+// Admin Audit Logs (Paginated)
 // -----------------------------------------------------------------------------
-export async function listAuditLogs(): Promise<AuditLogRecord[]> {
+function mapAuditLogDoc(id: string, raw: Record<string, unknown>): AuditLogRecord {
+  return {
+    id,
+    actorEmail: String(raw.actorEmail || ''),
+    action: String(raw.action || ''),
+    entityType: String(raw.entityType || ''),
+    entityId: String(raw.entityId || ''),
+    details: String(raw.details || ''),
+    createdAt: toIsoString(raw.createdAt),
+  };
+}
+
+export async function listAuditLogsPage(
+  pageSize = PAGE_SIZE,
+  cursor: FirestoreCursor = null
+): Promise<PageResult<AuditLogRecord>> {
   const path = 'auditLogs';
   try {
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const raw = d.data() as Record<string, unknown>;
-      return {
-        id: d.id,
-        actorEmail: String(raw.actorEmail || ''),
-        action: String(raw.action || ''),
-        entityType: String(raw.entityType || ''),
-        entityId: String(raw.entityId || ''),
-        details: String(raw.details || ''),
-        createdAt: toIsoString(raw.createdAt),
-      };
-    });
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), orderBy(documentId(), 'desc')];
+    if (cursor) constraints.push(startAfter(cursor));
+    constraints.push(limit(pageSize + 1));
+    const snap = await getDocs(query(collection(db, path), ...constraints));
+    return slicePage(snap.docs, pageSize, mapAuditLogDoc);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
 // -----------------------------------------------------------------------------
-// Admin Catalog & Site Content Management
+// Admin Catalog & Site Content Management (Batched + Cache Invalidation)
 // -----------------------------------------------------------------------------
 export async function upsertServiceInFirestore(service: Service, actorEmail: string): Promise<Service> {
   const id = sanitizeId(service.id || service.slug, 'srv');
@@ -798,8 +1111,11 @@ export async function upsertServiceInFirestore(service: Service, actorEmail: str
     displayOrder: clampNum(service.displayOrder, 10000),
   };
   try {
-    await setDoc(doc(db, 'services', id), payload);
-    await logAdminAudit(actorEmail, 'SERVICE_SAVED', 'service', id, `Saved service "${payload.title}"`);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'services', id), payload);
+    appendAuditToBatch(batch, actorEmail, 'SERVICE_SAVED', 'service', id, `Saved service "${payload.title}"`);
+    await batch.commit();
+    invalidateCatalogCache();
     return payload;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `services/${id}`);
@@ -808,8 +1124,11 @@ export async function upsertServiceInFirestore(service: Service, actorEmail: str
 
 export async function deleteServiceInFirestore(id: string, actorEmail: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'services', id));
-    await logAdminAudit(actorEmail, 'SERVICE_DELETED', 'service', id, 'Deleted service');
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'services', id));
+    appendAuditToBatch(batch, actorEmail, 'SERVICE_DELETED', 'service', id, 'Deleted service');
+    await batch.commit();
+    invalidateCatalogCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `services/${id}`);
   }
@@ -838,8 +1157,11 @@ export async function upsertProjectInFirestore(project: Project, actorEmail: str
   if (project.beforeImage) payload.beforeImage = clampStr(project.beforeImage, 500);
   if (project.afterImage) payload.afterImage = clampStr(project.afterImage, 500);
   try {
-    await setDoc(doc(db, 'projects', id), payload);
-    await logAdminAudit(actorEmail, 'PROJECT_SAVED', 'project', id, `Saved project "${payload.title}"`);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'projects', id), payload);
+    appendAuditToBatch(batch, actorEmail, 'PROJECT_SAVED', 'project', id, `Saved project "${payload.title}"`);
+    await batch.commit();
+    invalidateCatalogCache();
     return payload as unknown as Project;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `projects/${id}`);
@@ -848,8 +1170,11 @@ export async function upsertProjectInFirestore(project: Project, actorEmail: str
 
 export async function deleteProjectInFirestore(id: string, actorEmail: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'projects', id));
-    await logAdminAudit(actorEmail, 'PROJECT_DELETED', 'project', id, 'Deleted project');
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'projects', id));
+    appendAuditToBatch(batch, actorEmail, 'PROJECT_DELETED', 'project', id, 'Deleted project');
+    await batch.commit();
+    invalidateCatalogCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `projects/${id}`);
   }
@@ -874,14 +1199,17 @@ export async function saveSiteContentInFirestore(content: SiteContent, actorEmai
     updatedAt: serverTimestamp(),
   };
   try {
-    await setDoc(doc(db, 'siteContent', 'main'), payload);
-    await logAdminAudit(actorEmail, 'SITE_CONTENT_UPDATED', 'siteContent', 'main', 'Updated public site content');
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'siteContent', 'main'), payload);
+    appendAuditToBatch(batch, actorEmail, 'SITE_CONTENT_UPDATED', 'siteContent', 'main', 'Updated public site content');
+    await batch.commit();
+    invalidateCatalogCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'siteContent/main');
   }
 }
 
-// One-click explicit Admin seeding action (never runs automatically on mount)
+// One-click explicit Admin seeding action (atomic single batch including audit log)
 export async function seedInitialCatalogToFirestore(actorEmail: string): Promise<void> {
   try {
     const batch = writeBatch(db);
@@ -954,8 +1282,9 @@ export async function seedInitialCatalogToFirestore(actorEmail: string): Promise
       team: (STATIC_SITE_CONTENT.team || []).slice(0, 15),
       updatedAt: serverTimestamp(),
     });
+    appendAuditToBatch(batch, actorEmail, 'CATALOG_INITIALIZED', 'siteContent', 'main', 'Initialized services, projects, reviews, and site content in Firestore');
     await batch.commit();
-    await logAdminAudit(actorEmail, 'CATALOG_INITIALIZED', 'siteContent', 'main', 'Initialized services, projects, reviews, and site content in Firestore');
+    invalidateCatalogCache();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'services');
   }

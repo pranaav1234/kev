@@ -1,43 +1,36 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { ArchImage } from '../components/ArchImage';
-import { fetchPublicProjects } from '../services/firestoreData';
+import { FirestoreCursor, fetchProjectsPage } from '../services/firestoreData';
 import { Project } from '../types';
 import { formatSqFt } from '../utils/format';
 
 const CATEGORIES = ['All', 'Residential', 'Commercial', 'Renovation', 'Interior'] as const;
 const STATUSES = ['All', 'Completed', 'Ongoing'] as const;
+const PROJECTS_PAGE_SIZE = 6;
 
 export function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [category, setCategory] = useState('All');
   const [status, setStatus] = useState('All');
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [cursor, setCursor] = useState<FirestoreCursor>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchPublicProjects()
-      .then((allProjects) => {
+    setCursor(null);
+    setHasMore(false);
+    fetchProjectsPage({ category, status, pageSize: PROJECTS_PAGE_SIZE, cursor: null })
+      .then((res) => {
         if (!active) return;
-        const q = search.trim().toLowerCase();
-        const filtered = allProjects.filter((p) => {
-          const cMatch = category === 'All' || p.category === category;
-          const sMatch = status === 'All' || p.status === status;
-          const qMatch =
-            !q ||
-            p.title.toLowerCase().includes(q) ||
-            p.location.toLowerCase().includes(q) ||
-            p.summary.toLowerCase().includes(q);
-          return cMatch && sMatch && qMatch;
-        });
-        const total = Math.max(1, Math.ceil(filtered.length / 6));
-        setProjects(filtered.slice((page - 1) * 6, page * 6));
-        setTotalPages(total);
+        setProjects(res.items);
+        setCursor(res.lastDoc);
+        setHasMore(res.hasMore);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -45,7 +38,34 @@ export function ProjectsPage() {
     return () => {
       active = false;
     };
-  }, [category, status, search, page]);
+  }, [category, status]);
+
+  const handleLoadMore = async () => {
+    if (!hasMore || !cursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetchProjectsPage({ category, status, pageSize: PROJECTS_PAGE_SIZE, cursor });
+      setProjects((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...res.items.filter((p) => !seen.has(p.id))];
+      });
+      setCursor(res.lastDoc);
+      setHasMore(res.hasMore);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const visibleProjects = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.location.toLowerCase().includes(q) ||
+        p.summary.toLowerCase().includes(q)
+    );
+  }, [projects, search]);
 
   return (
     <div className="mx-auto max-w-[1320px] px-6 py-16 lg:px-10">
@@ -67,10 +87,7 @@ export function ProjectsPage() {
               <button
                 key={c}
                 type="button"
-                onClick={() => {
-                  setCategory(c);
-                  setPage(1);
-                }}
+                onClick={() => setCategory(c)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
                   category === c ? 'bg-[#FFFFFF] text-[#1C1B19] shadow-xs' : 'text-[#5A544C] hover:text-[#1C1B19]'
                 }`}
@@ -85,10 +102,7 @@ export function ProjectsPage() {
               <button
                 key={s}
                 type="button"
-                onClick={() => {
-                  setStatus(s);
-                  setPage(1);
-                }}
+                onClick={() => setStatus(s)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
                   status === s ? 'bg-[#FFFFFF] text-[#1C1B19] shadow-xs' : 'text-[#5A544C] hover:text-[#1C1B19]'
                 }`}
@@ -104,11 +118,8 @@ export function ProjectsPage() {
           <input
             type="text"
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search locality or title..."
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter loaded projects..."
             className="w-full rounded-md border border-[#D4CEC4] bg-[#FFFFFF] py-2 pl-9 pr-3 text-sm focus:border-[#B85C38] focus:outline-none"
           />
         </div>
@@ -121,13 +132,13 @@ export function ProjectsPage() {
             <div key={n} className="h-80 animate-pulse rounded-lg bg-[#ECE8E1]" />
           ))}
         </div>
-      ) : projects.length === 0 ? (
+      ) : visibleProjects.length === 0 ? (
         <div className="mt-12 rounded-lg border border-[#E4DFD8] bg-[#FFFFFF] p-12 text-center">
           <p className="text-sm text-[#5A544C]">No projects match those filters.</p>
         </div>
       ) : (
         <div className="mt-10 grid gap-8 md:grid-cols-2 lg:grid-cols-3">
-          {projects.map((p) => (
+          {visibleProjects.map((p) => (
             <Link key={p.id} to={`/projects/${p.slug}`} className="group flex flex-col">
               <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#ECE8E1]">
                 <ArchImage
@@ -154,27 +165,16 @@ export function ProjectsPage() {
         </div>
       )}
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="mt-12 flex items-center justify-center gap-3">
+      {/* Cursor Pagination */}
+      {hasMore && (
+        <div className="mt-12 flex justify-center">
           <button
             type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="rounded-md border border-[#D4CEC4] px-4 py-2 text-xs font-medium disabled:opacity-40"
+            disabled={loadingMore}
+            onClick={handleLoadMore}
+            className="rounded-md border border-[#D4CEC4] bg-white px-6 py-2.5 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] disabled:opacity-50"
           >
-            Previous
-          </button>
-          <span className="font-mono text-xs text-[#6A645B]">
-            Page {page} of {totalPages}
-          </span>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="rounded-md border border-[#D4CEC4] px-4 py-2 text-xs font-medium disabled:opacity-40"
-          >
-            Next
+            {loadingMore ? 'Loading more projects...' : 'Load More Projects'}
           </button>
         </div>
       )}
