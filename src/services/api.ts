@@ -18,6 +18,17 @@ const resolvedBaseUrl = rawApiBase
     : `${rawApiBase}/api`
   : '/api';
 
+export const API_BASE_URL = resolvedBaseUrl;
+
+export function resolveApiUrl(pathOrUrl: string): string {
+  if (!pathOrUrl) return '';
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  if (pathOrUrl.startsWith('/api/')) {
+    return `${resolvedBaseUrl}${pathOrUrl.slice(4)}`;
+  }
+  return pathOrUrl;
+}
+
 export const api = axios.create({
   baseURL: resolvedBaseUrl,
   withCredentials: true,

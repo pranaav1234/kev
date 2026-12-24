@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, extractErrorMessage } from '../services/api';
 
@@ -21,7 +21,7 @@ export function AuthPage({
   defaultMode?: AuthMode;
   adminOnly?: boolean;
 }) {
-  const { applyAuthResponse, systemStatus, apiError, statusLoaded, refreshContent, siteContent } = useAuth();
+  const { user, applyAuthResponse, systemStatus, apiError, statusLoaded, refreshContent, siteContent } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const safeNext = resolveSafeNext(searchParams.get('next'));
@@ -45,9 +45,16 @@ export function AuthPage({
     }
   }, [adminOnly, systemStatus, defaultMode]);
 
+  useEffect(() => {
+    if (adminOnly && user && (user.role === 'admin' || user.role === 'staff')) {
+      navigate(safeNext || '/admin', { replace: true });
+    }
+  }, [adminOnly, user, navigate, safeNext]);
+
   // Email/password login
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   // Registration
   const [regName, setRegName] = useState('');
@@ -290,30 +297,61 @@ export function AuthPage({
         {/* Mode Switcher */}
         {adminOnly ? (
           <div className="mt-8 grid grid-cols-2 gap-1 rounded-lg bg-[#ECE8E1] p-1 text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('admin_otp');
-                setNotice(null);
-              }}
-              className={`rounded-md py-2 whitespace-nowrap ${
-                mode === 'admin_otp' ? 'bg-[#1C1B19] text-white shadow-xs' : 'text-[#5A544C]'
-              }`}
-            >
-              Admin Mobile OTP
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('login');
-                setNotice(null);
-              }}
-              className={`rounded-md py-2 whitespace-nowrap ${
-                mode === 'login' ? 'bg-white text-[#1C1B19] shadow-xs' : 'text-[#5A544C]'
-              }`}
-            >
-              Email &amp; Password
-            </button>
+            {systemStatus && !systemStatus.smsConfigured ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setNotice(null);
+                  }}
+                  className={`rounded-md py-2 whitespace-nowrap ${
+                    mode === 'login' ? 'bg-[#1C1B19] text-white shadow-xs' : 'text-[#5A544C]'
+                  }`}
+                >
+                  Email &amp; Password
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('admin_otp');
+                    setNotice(null);
+                  }}
+                  className={`rounded-md py-2 whitespace-nowrap ${
+                    mode === 'admin_otp' ? 'bg-[#1C1B19] text-white shadow-xs' : 'text-[#5A544C]'
+                  }`}
+                >
+                  Mobile OTP (SMS Off)
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('admin_otp');
+                    setNotice(null);
+                  }}
+                  className={`rounded-md py-2 whitespace-nowrap ${
+                    mode === 'admin_otp' ? 'bg-[#1C1B19] text-white shadow-xs' : 'text-[#5A544C]'
+                  }`}
+                >
+                  Admin Mobile OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setNotice(null);
+                  }}
+                  className={`rounded-md py-2 whitespace-nowrap ${
+                    mode === 'login' ? 'bg-white text-[#1C1B19] shadow-xs' : 'text-[#5A544C]'
+                  }`}
+                >
+                  Email &amp; Password
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="mt-8 grid grid-cols-4 gap-1 rounded-lg bg-[#ECE8E1] p-1 text-xs font-medium">
@@ -388,11 +426,21 @@ export function AuthPage({
 
         {mode === 'login' && (
           <form onSubmit={handleLogin} className="space-y-4">
+            {adminOnly && systemStatus?.envAdminOverride && (
+              <div className="rounded-md border border-[#E4DFD8] bg-[#FAF8F5] p-3 text-xs leading-relaxed text-[#5A544C]">
+                <p className="font-semibold text-[#1C1B19]">Administrator Credentials Active</p>
+                <p className="mt-1">
+                  Sign in with the <span className="font-mono text-[#1C1B19]">ADMIN_EMAIL</span> and{' '}
+                  <span className="font-mono text-[#1C1B19]">ADMIN_PASSWORD</span> saved in your server secrets.
+                </p>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-medium text-[#1C1B19]">Email Address</label>
               <input
                 type="email"
                 required
+                autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="mt-1.5 w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
@@ -412,13 +460,24 @@ export function AuthPage({
                   Forgot password?
                 </button>
               </div>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1.5 w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 pr-10 text-sm focus:border-[#B85C38] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-[#6A645B] hover:text-[#1C1B19]"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             <button
               type="submit"
@@ -645,6 +704,12 @@ export function AuthPage({
 
         {mode === 'forgot' && (
           <form onSubmit={resetRequested ? handleReset : handleForgot} className="space-y-4">
+            {adminOnly && systemStatus?.envAdminOverride && (
+              <div className="rounded-md border border-[#E4DFD8] bg-[#FAF8F5] p-3 text-xs leading-relaxed text-[#5A544C]">
+                Your administrator password is controlled by <span className="font-mono text-[#1C1B19]">ADMIN_PASSWORD</span>{' '}
+                in server secrets. Update it there to change your login password.
+              </div>
+            )}
             <div>
               <label className="block text-xs font-medium text-[#1C1B19]">Registered Email</label>
               <input
@@ -685,6 +750,17 @@ export function AuthPage({
               className="w-full rounded-md bg-[#1C1B19] py-3 text-sm font-medium text-white hover:bg-[#B85C38]"
             >
               {resetRequested ? 'Update Password' : 'Send Reset Code'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setResetRequested(false);
+                setNotice(null);
+              }}
+              className="w-full text-center text-xs font-medium text-[#5A544C] hover:text-[#1C1B19] hover:underline"
+            >
+              Back to Sign In
             </button>
           </form>
         )}

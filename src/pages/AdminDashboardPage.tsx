@@ -40,7 +40,7 @@ import {
 } from 'recharts';
 import { DEFAULT_CHENNAI_COORDS, SiteLocationMap } from '../components/SiteLocationMap';
 import { useAuth } from '../context/AuthContext';
-import { api, extractErrorMessage } from '../services/api';
+import { api, extractErrorMessage, resolveApiUrl } from '../services/api';
 import { Booking, Enquiry, PaymentRecord, Project, Quotation, Service } from '../types';
 import { formatDate, formatInr } from '../utils/format';
 
@@ -1328,7 +1328,7 @@ export function AdminDashboardPage() {
                         {enq.documents.map((doc) => (
                           <a
                             key={doc.id}
-                            href={doc.url}
+                            href={resolveApiUrl(doc.url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 rounded-md border border-[#E4DFD8] bg-[#FAF8F5] px-2.5 py-1 text-xs text-[#1C1B19] hover:border-[#B85C38]"
