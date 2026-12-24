@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Briefcase,
+  CheckCircle2,
   CreditCard,
   Download,
   ExternalLink,
@@ -14,6 +15,7 @@ import {
   LogOut,
   MapPin,
   Menu,
+  MessageCircle,
   Plus,
   RefreshCw,
   ScrollText,
@@ -55,6 +57,7 @@ import {
   listEnquiriesPage,
   listPaymentsPage,
   listQuotationsPage,
+  recordFullPaymentInFirestore,
   recordManualPaymentInFirestore,
   saveSiteContentInFirestore,
   seedInitialCatalogToFirestore,
@@ -65,7 +68,7 @@ import {
   upsertServiceInFirestore,
 } from '../services/firestoreData';
 import { Booking, Enquiry, PaymentRecord, Project, Quotation, Service } from '../types';
-import { formatDate, formatInr } from '../utils/format';
+import { buildWhatsappUrl, formatDate, formatInr } from '../utils/format';
 
 type AdminTab =
   | 'analytics'
@@ -624,6 +627,106 @@ export function AdminDashboardPage() {
     [auditLogs, q]
   );
 
+  const quotationByEnquiryId = useMemo(() => {
+    const map = new Map<string, Quotation>();
+    quotations.forEach((qt) => {
+      if (qt.enquiryId && !map.has(qt.enquiryId)) {
+        map.set(qt.enquiryId, qt);
+      }
+    });
+    return map;
+  }, [quotations]);
+
+  const bookingByQuotationId = useMemo(() => {
+    const map = new Map<string, Booking>();
+    bookings.forEach((b) => {
+      if (b.quotationId && !map.has(b.quotationId)) {
+        map.set(b.quotationId, b);
+      }
+    });
+    return map;
+  }, [bookings]);
+
+  const isBookingFullyPaid = (b?: Booking): boolean =>
+    Boolean(b && b.totalAmount > 0 && b.paidAmount >= b.totalAmount);
+
+  const buildEnquiryWhatsappUrl = (enq: Enquiry, linkedQtn?: Quotation, linkedBkg?: Booking): string => {
+    const lines = [
+      `Hello ${enq.customerDetails.name},`,
+      `Update from ${siteContent?.companyName || 'Kaveri Buildcraft'} regarding your enquiry ${enq.enquiryNumber}.`,
+      '',
+      `Service: ${enq.selectedServiceTitle}`,
+      `Property: ${enq.propertyDetails.propertyType} (${enq.propertyDetails.buildingCondition})`,
+      `Location: ${enq.propertyDetails.location}`,
+      `Plot / Built-up Area: ${enq.propertyDetails.plotAreaSqFt} / ${enq.propertyDetails.builtUpAreaSqFt} sq.ft · ${enq.propertyDetails.floors} floor(s)`,
+      `Scope: ${enq.requirements.workDescription}`,
+      `Material: ${enq.requirements.materialPreference} | Timeline: ${enq.requirements.timeline}`,
+      `Budget Range: ${enq.requirements.budgetRange}`,
+    ];
+    if (enq.requirements.additionalRequirements) {
+      lines.push(`Additional: ${enq.requirements.additionalRequirements}`);
+    }
+    if (linkedQtn) {
+      lines.push('');
+      lines.push(`Quotation: ${linkedQtn.quotationNumber} v${linkedQtn.version} (${formatInr(linkedQtn.totalAmount)}) — ${linkedQtn.status}`);
+    }
+    if (linkedBkg) {
+      const paid = isBookingFullyPaid(linkedBkg);
+      lines.push(`Booking: ${linkedBkg.bookingNumber} — ${paid ? 'Payment Done' : 'Booking Done (Payment Pending)'}`);
+      lines.push(`Paid: ${formatInr(linkedBkg.paidAmount)} / ${formatInr(linkedBkg.totalAmount)}`);
+    }
+    return buildWhatsappUrl(enq.customerDetails.phone, lines.join('\n'));
+  };
+
+  const buildQuotationWhatsappUrl = (item: Quotation, linkedBkg?: Booking): string => {
+    const lines = [
+      `Hello ${item.customerName},`,
+      `Here is your quotation from ${siteContent?.companyName || 'Kaveri Buildcraft'}:`,
+      '',
+      `Quotation #: ${item.quotationNumber} v${item.version}`,
+      `Service: ${item.serviceTitle}`,
+      `Scope: ${item.scopeOfWork}`,
+      `Subtotal: ${formatInr(item.subtotal)}`,
+      ...(item.discountAmount > 0 ? [`Discount: -${formatInr(item.discountAmount)}`] : []),
+      `GST (${item.taxPercent}%): ${formatInr(item.taxAmount)}`,
+      `Total Amount: ${formatInr(item.totalAmount)}`,
+      `Timeline: ${item.projectDurationWeeks} weeks | Valid Until: ${item.validityDate}`,
+    ];
+    if (item.paymentSchedule && item.paymentSchedule.length > 0) {
+      lines.push('');
+      lines.push('Payment Milestones:');
+      item.paymentSchedule.forEach((ms) => {
+        lines.push(`- ${ms.stage} (${ms.percentage}%): ${formatInr(ms.amount)}`);
+      });
+    }
+    if (linkedBkg) {
+      lines.push('');
+      lines.push(
+        `Status: ${isBookingFullyPaid(linkedBkg) ? 'PAYMENT DONE' : 'BOOKING DONE · PAYMENT PENDING'} (${linkedBkg.bookingNumber})`
+      );
+    }
+    return buildWhatsappUrl(item.customerPhone, lines.join('\n'));
+  };
+
+  const buildBookingWhatsappUrl = (b: Booking): string => {
+    const paid = isBookingFullyPaid(b);
+    const balance = Math.max(0, b.totalAmount - b.paidAmount);
+    const lines = [
+      `Hello ${b.customerName},`,
+      `Booking update from ${siteContent?.companyName || 'Kaveri Buildcraft'}:`,
+      '',
+      `Booking #: ${b.bookingNumber}`,
+      `Quotation #: ${b.quotationNumber}`,
+      `Service: ${b.serviceTitle}`,
+      `Site Address: ${b.projectAddress}`,
+      `Project Status: ${b.projectStatus}`,
+      `Payment Status: ${paid ? 'PAYMENT DONE (Fully Paid)' : 'BOOKING DONE · PAYMENT PENDING'}`,
+      `Collected: ${formatInr(b.paidAmount)} / ${formatInr(b.totalAmount)}`,
+      ...(!paid ? [`Balance Due: ${formatInr(balance)}`] : ['Thank you for your payment!']),
+    ];
+    return buildWhatsappUrl(b.customerPhone, lines.join('\n'));
+  };
+
   // Real data aggregations for Executive Overview charts
   const conversionRate = useMemo(() => {
     if (!analytics || analytics.totalEnquiries === 0) return 0;
@@ -914,8 +1017,18 @@ export function AdminDashboardPage() {
 
   const handleConvertQuotationToBooking = async (item: Quotation) => {
     try {
-      await createBookingFromQuotationInFirestore(item, 'Chennai, Tamil Nadu', actorEmail);
-      setNotice({ type: 'ok', text: `Converted ${item.quotationNumber} into a confirmed booking.` });
+      const matchingEnquiry = enquiries.find((e) => e.id === item.enquiryId);
+      const siteAddr =
+        matchingEnquiry?.customerDetails.siteAddress ||
+        matchingEnquiry?.propertyDetails.location ||
+        'Tamil Nadu';
+      await createBookingFromQuotationInFirestore(
+        item,
+        siteAddr,
+        actorEmail,
+        matchingEnquiry?.propertyDetails.siteCoordinates
+      );
+      setNotice({ type: 'ok', text: `Converted ${item.quotationNumber} into a confirmed booking (Payment Pending — Yellow).` });
       await Promise.all([refreshQuotations(), refreshBookings(), refreshCounts(), refreshAuditLogs()]);
       setTab('bookings');
     } catch (err) {
@@ -960,6 +1073,16 @@ export function AdminDashboardPage() {
       await Promise.all([refreshBookings(), refreshPayments(), refreshCounts(), refreshAuditLogs()]);
     } catch (err) {
       setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to record payment.' });
+    }
+  };
+
+  const handleMarkFullPayment = async (booking: Booking) => {
+    try {
+      await recordFullPaymentInFirestore(booking, 'Bank Transfer / UPI', actorEmail);
+      setNotice({ type: 'ok', text: `Full payment marked done for ${booking.bookingNumber} (Green).` });
+      await Promise.all([refreshBookings(), refreshPayments(), refreshCounts(), refreshAuditLogs()]);
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to mark full payment done.' });
     }
   };
 
@@ -1641,112 +1764,235 @@ export function AdminDashboardPage() {
           {/* TAB: ENQUIRIES */}
           {tab === 'enquiries' && (
             <div className="mt-6 space-y-4">
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E4DFD8] bg-white px-4 py-2.5 text-xs text-[#5A544C]">
+                <span className="font-medium text-[#1C1B19]">Status Colors:</span>
+                <span className="inline-flex items-center gap-1.5 rounded border border-amber-300 bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  Booking Done · Payment Pending
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded border border-emerald-300 bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900">
+                  <span className="h-2 w-2 rounded-full bg-emerald-600" />
+                  Payment Done
+                </span>
+              </div>
               {filteredEnquiries.length === 0 ? (
                 <div className="rounded-xl border border-[#E4DFD8] bg-white p-10 text-center text-sm text-[#5A544C]">
                   {q ? 'No enquiries match your search.' : 'No enquiries submitted yet.'}
                 </div>
               ) : (
-                filteredEnquiries.map((enq) => (
-                  <div key={enq.id} className="rounded-xl border border-[#E4DFD8] bg-white p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <span className="font-mono text-xs text-[#B85C38]">{enq.enquiryNumber}</span>
-                        <span className="ml-2 text-xs text-[#6A645B]">{formatDate(enq.createdAt)}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={enq.status}
-                          onChange={(e) => handleUpdateEnquiryStatus(enq.id, e.target.value)}
-                          className="rounded-md border border-[#D4CEC4] px-2.5 py-1.5 text-xs"
-                        >
-                          {['New', 'Contacted', 'Site Visit Scheduled', 'Quoted', 'Converted', 'Closed'].map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuoteEnquiry(enq);
-                            const area = Math.max(100, enq.propertyDetails.builtUpAreaSqFt || 1000);
-                            setLineItems([
-                              {
-                                id: makeLineItemId(),
-                                title: 'Civil & Structural Materials',
-                                category: 'Material',
-                                unit: 'sq.ft',
-                                quantity: area,
-                                unitRate: 1150,
-                              },
-                              {
-                                id: makeLineItemId(),
-                                title: 'Skilled Masonry & Labour',
-                                category: 'Labour',
-                                unit: 'sq.ft',
-                                quantity: area,
-                                unitRate: 520,
-                              },
-                            ]);
-                          }}
-                          className="rounded-md bg-[#B85C38] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#944628]"
-                        >
-                          Create Quotation
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteEnquiry(enq.id)}
-                          className="rounded-md border border-[#E4DFD8] p-1.5 text-[#6A645B] hover:border-red-300 hover:text-red-700"
-                          title="Delete enquiry"
-                          aria-label="Delete enquiry"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                    <h3 className="mt-2 font-display text-xl text-[#1C1B19]">{enq.selectedServiceTitle}</h3>
-                    <p className="mt-1 text-xs text-[#6A645B]">
-                      {enq.customerDetails.name} · {enq.customerDetails.email} · {enq.customerDetails.phone} ·{' '}
-                      {enq.propertyDetails.location} ({enq.propertyDetails.builtUpAreaSqFt} sq.ft)
-                    </p>
-                    <p className="mt-2 text-sm text-[#5A544C]">{enq.requirements.workDescription}</p>
-                    {enq.documents && enq.documents.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {enq.documents.map((doc) => (
+                filteredEnquiries.map((enq) => {
+                  const linkedQtn = quotationByEnquiryId.get(enq.id);
+                  const linkedBkg = linkedQtn ? bookingByQuotationId.get(linkedQtn.id) : undefined;
+                  const paidDone = isBookingFullyPaid(linkedBkg);
+                  const bookedPending =
+                    !paidDone &&
+                    (enq.status === 'Converted' || linkedQtn?.status === 'Accepted' || Boolean(linkedBkg));
+                  const cardTone = paidDone
+                    ? 'border-emerald-300 border-l-4 border-l-emerald-600 bg-emerald-50/40'
+                    : bookedPending
+                      ? 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/50'
+                      : 'border-[#E4DFD8] bg-white';
+                  return (
+                    <div key={enq.id} className={`rounded-xl border p-6 ${cardTone}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-[#B85C38]">{enq.enquiryNumber}</span>
+                          <span className="text-xs text-[#6A645B]">{formatDate(enq.createdAt)}</span>
+                          {paidDone ? (
+                            <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Payment Done
+                            </span>
+                          ) : bookedPending ? (
+                            <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                              Booking Done · Payment Pending
+                            </span>
+                          ) : (
+                            <span className="rounded border border-[#D4CEC4] bg-[#FAF8F5] px-2 py-0.5 text-[11px] font-medium text-[#4A453E]">
+                              {enq.status}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={enq.status}
+                            onChange={(e) => handleUpdateEnquiryStatus(enq.id, e.target.value)}
+                            className="rounded-md border border-[#D4CEC4] bg-white px-2.5 py-1.5 text-xs"
+                          >
+                            {['New', 'Contacted', 'Site Visit Scheduled', 'Quoted', 'Converted', 'Closed'].map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
                           <a
-                            key={doc.id}
-                            href={doc.url}
+                            href={buildEnquiryWhatsappUrl(enq, linkedQtn, linkedBkg)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-md border border-[#E4DFD8] bg-[#FAF8F5] px-2.5 py-1 text-xs text-[#1C1B19] hover:border-[#B85C38]"
+                            className="inline-flex items-center gap-1.5 rounded-md bg-[#25D366] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1EBE5D]"
                           >
-                            <ExternalLink className="h-3 w-3 text-[#B85C38]" />
-                            {doc.originalName}
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp
                           </a>
-                        ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuoteEnquiry(enq);
+                              const area = Math.max(100, enq.propertyDetails.builtUpAreaSqFt || 1000);
+                              setLineItems([
+                                {
+                                  id: makeLineItemId(),
+                                  title: 'Civil & Structural Materials',
+                                  category: 'Material',
+                                  unit: 'sq.ft',
+                                  quantity: area,
+                                  unitRate: 1150,
+                                },
+                                {
+                                  id: makeLineItemId(),
+                                  title: 'Skilled Masonry & Labour',
+                                  category: 'Labour',
+                                  unit: 'sq.ft',
+                                  quantity: area,
+                                  unitRate: 520,
+                                },
+                              ]);
+                            }}
+                            className="rounded-md bg-[#B85C38] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#944628]"
+                          >
+                            Create Quotation
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEnquiry(enq.id)}
+                            className="rounded-md border border-[#E4DFD8] bg-white p-1.5 text-[#6A645B] hover:border-red-300 hover:text-red-700"
+                            title="Delete enquiry"
+                            aria-label="Delete enquiry"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    )}
-                    <div className="mt-3 border-t border-[#ECE8E1] pt-3">
-                      <button
-                        type="button"
-                        onClick={() => setOpenMapId(openMapId === enq.id ? null : enq.id)}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1B19] hover:text-[#B85C38]"
-                      >
-                        <MapPin className="h-3.5 w-3.5 text-[#B85C38]" />
-                        {openMapId === enq.id ? 'Hide Site Map' : 'View Site Location on Google Maps'}
-                      </button>
-                      {openMapId === enq.id && (
-                        <div className="mt-3">
-                          <SiteLocationMap
-                            value={enq.propertyDetails.siteCoordinates || DEFAULT_CHENNAI_COORDS}
-                            label={`${enq.enquiryNumber} · ${enq.propertyDetails.location}`}
-                            heightClass="h-[260px]"
-                          />
+                      <h3 className="mt-2 font-display text-xl text-[#1C1B19]">{enq.selectedServiceTitle}</h3>
+
+                      <div className="mt-3 grid gap-3 rounded-lg border border-[#E4DFD8]/80 bg-white/80 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8D867B]">Customer</div>
+                          <div className="mt-0.5 font-medium text-[#1C1B19]">{enq.customerDetails.name}</div>
+                          <div className="font-mono text-[#5A544C]">{enq.customerDetails.phone}</div>
+                          <div className="truncate text-[#6A645B]">{enq.customerDetails.email}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8D867B]">Property</div>
+                          <div className="mt-0.5 font-medium text-[#1C1B19]">
+                            {enq.propertyDetails.propertyType} · {enq.propertyDetails.buildingCondition}
+                          </div>
+                          <div className="text-[#5A544C]">{enq.propertyDetails.location}</div>
+                          <div className="text-[#6A645B]">
+                            Plot {enq.propertyDetails.plotAreaSqFt} sq.ft · Built-up {enq.propertyDetails.builtUpAreaSqFt} sq.ft ·{' '}
+                            {enq.propertyDetails.floors} floor(s)
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8D867B]">Preferences</div>
+                          <div className="mt-0.5 font-medium text-[#1C1B19]">Material: {enq.requirements.materialPreference}</div>
+                          <div className="text-[#5A544C]">Timeline: {enq.requirements.timeline}</div>
+                          <div className="text-[#5A544C]">Budget: {enq.requirements.budgetRange}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8D867B]">Site Address</div>
+                          <div className="mt-0.5 text-[#4A453E]">
+                            {enq.customerDetails.siteAddress || enq.propertyDetails.location || '—'}
+                          </div>
+                          {enq.propertyDetails.siteCoordinates && (
+                            <div className="mt-1 font-mono text-[11px] text-[#6A645B]">
+                              {enq.propertyDetails.siteCoordinates.lat.toFixed(5)},{' '}
+                              {enq.propertyDetails.siteCoordinates.lng.toFixed(5)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+                        <div>
+                          <span className="font-semibold text-[#1C1B19]">Work Description: </span>
+                          <span className="text-[#4A453E]">{enq.requirements.workDescription}</span>
+                        </div>
+                        {enq.requirements.additionalRequirements && (
+                          <div>
+                            <span className="font-semibold text-[#1C1B19]">Additional Requirements: </span>
+                            <span className="text-[#4A453E]">{enq.requirements.additionalRequirements}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {(linkedQtn || linkedBkg) && (
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#E4DFD8] bg-white/90 px-3 py-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-3">
+                            {linkedQtn && (
+                              <span>
+                                Quotation: <span className="font-mono font-medium text-[#B85C38]">{linkedQtn.quotationNumber}</span> ·{' '}
+                                <span className="font-mono font-semibold">{formatInr(linkedQtn.totalAmount)}</span> ({linkedQtn.status})
+                              </span>
+                            )}
+                            {linkedBkg && (
+                              <span>
+                                Booking: <span className="font-mono font-medium text-[#1C1B19]">{linkedBkg.bookingNumber}</span> · Paid{' '}
+                                <span className="font-mono font-semibold">{formatInr(linkedBkg.paidAmount)}</span> /{' '}
+                                {formatInr(linkedBkg.totalAmount)}
+                              </span>
+                            )}
+                          </div>
+                          {linkedBkg && (
+                            <button
+                              type="button"
+                              onClick={() => setTab('bookings')}
+                              className="font-medium text-[#B85C38] hover:underline"
+                            >
+                              Open in Bookings
+                            </button>
+                          )}
                         </div>
                       )}
+
+                      {enq.documents && enq.documents.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {enq.documents.map((doc) => (
+                            <a
+                              key={doc.id}
+                              href={doc.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-[#E4DFD8] bg-[#FAF8F5] px-2.5 py-1 text-xs text-[#1C1B19] hover:border-[#B85C38]"
+                            >
+                              <ExternalLink className="h-3 w-3 text-[#B85C38]" />
+                              {doc.originalName}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      <div className="mt-3 border-t border-[#ECE8E1] pt-3">
+                        <button
+                          type="button"
+                          onClick={() => setOpenMapId(openMapId === enq.id ? null : enq.id)}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1B19] hover:text-[#B85C38]"
+                        >
+                          <MapPin className="h-3.5 w-3.5 text-[#B85C38]" />
+                          {openMapId === enq.id ? 'Hide Site Map' : 'View Site Location on Google Maps'}
+                        </button>
+                        {openMapId === enq.id && (
+                          <div className="mt-3">
+                            <SiteLocationMap
+                              value={enq.propertyDetails.siteCoordinates || DEFAULT_CHENNAI_COORDS}
+                              label={`${enq.enquiryNumber} · ${enq.propertyDetails.location}`}
+                              heightClass="h-[260px]"
+                            />
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
               {enqHasMore && (
                 <div className="flex justify-center pt-2">
@@ -1765,145 +2011,296 @@ export function AdminDashboardPage() {
 
           {/* TAB: QUOTATIONS */}
           {tab === 'quotations' && (
-            <div className="mt-6 rounded-xl border border-[#E4DFD8] bg-white p-6">
-              {filteredQuotations.length === 0 ? (
-                <p className="text-sm text-[#5A544C]">
-                  {q ? 'No quotations match your search.' : 'No quotations prepared yet. Open an enquiry to create one.'}
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#E4DFD8] text-[#6A645B]">
-                      <tr>
-                        <th className="py-2.5">Number</th>
-                        <th className="py-2.5">Customer</th>
-                        <th className="py-2.5">Service</th>
-                        <th className="py-2.5">Status</th>
-                        <th className="py-2.5 text-right">Total (INR)</th>
-                        <th className="py-2.5 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ECE8E1]">
-                      {filteredQuotations.map((item) => (
-                        <tr key={item.id}>
-                          <td className="py-3 font-mono text-[#B85C38]">
-                            {item.quotationNumber} v{item.version}
-                          </td>
-                          <td className="py-3 text-[#1C1B19]">{item.customerName}</td>
-                          <td className="py-3 text-[#5A544C]">{item.serviceTitle}</td>
-                          <td className="py-3 font-medium text-[#1C1B19]">{item.status}</td>
-                          <td className="py-3 text-right font-mono tabular-nums">{formatInr(item.totalAmount)}</td>
-                          <td className="py-3 text-right">
-                            {item.status !== 'Accepted' && (
-                              <button
-                                type="button"
-                                onClick={() => handleConvertQuotationToBooking(item)}
-                                className="rounded bg-[#1C1B19] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#B85C38]"
-                              >
-                                Confirm Booking
-                              </button>
-                            )}
-                          </td>
+            <div className="mt-6 space-y-4">
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E4DFD8] bg-white px-4 py-2.5 text-xs text-[#5A544C]">
+                <span className="font-medium text-[#1C1B19]">Status Colors:</span>
+                <span className="inline-flex items-center gap-1.5 rounded border border-amber-300 bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  Booking Done · Payment Pending
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded border border-emerald-300 bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900">
+                  <span className="h-2 w-2 rounded-full bg-emerald-600" />
+                  Payment Done
+                </span>
+              </div>
+              <div className="rounded-xl border border-[#E4DFD8] bg-white p-6">
+                {filteredQuotations.length === 0 ? (
+                  <p className="text-sm text-[#5A544C]">
+                    {q ? 'No quotations match your search.' : 'No quotations prepared yet. Open an enquiry to create one.'}
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[#E4DFD8] text-[#6A645B]">
+                        <tr>
+                          <th className="py-2.5 pr-3">Number</th>
+                          <th className="py-2.5 pr-3">Customer</th>
+                          <th className="py-2.5 pr-3">Service</th>
+                          <th className="py-2.5 pr-3">Status</th>
+                          <th className="py-2.5 pr-3 text-right">Total (INR)</th>
+                          <th className="py-2.5 text-right">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {qtnHasMore && (
-                <div className="mt-4 flex justify-center">
-                  <button
-                    type="button"
-                    disabled={qtnLoadingMore}
-                    onClick={handleLoadMoreQuotations}
-                    className="rounded-md border border-[#D4CEC4] bg-white px-5 py-2 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] disabled:opacity-50"
-                  >
-                    {qtnLoadingMore ? 'Loading more quotations...' : 'Load More Quotations'}
-                  </button>
-                </div>
-              )}
+                      </thead>
+                      <tbody className="divide-y divide-[#ECE8E1]">
+                        {filteredQuotations.map((item) => {
+                          const linkedBkg = bookingByQuotationId.get(item.id);
+                          const paidDone = isBookingFullyPaid(linkedBkg);
+                          const bookedPending = !paidDone && (item.status === 'Accepted' || Boolean(linkedBkg));
+                          const rowTone = paidDone
+                            ? 'bg-emerald-50/60'
+                            : bookedPending
+                              ? 'bg-amber-50/70'
+                              : '';
+                          return (
+                            <tr key={item.id} className={rowTone}>
+                              <td className="py-3 pr-3 font-mono text-[#B85C38]">
+                                <div>{item.quotationNumber} v{item.version}</div>
+                                {item.enquiryNumber && (
+                                  <div className="text-[10px] text-[#6A645B]">{item.enquiryNumber}</div>
+                                )}
+                              </td>
+                              <td className="py-3 pr-3">
+                                <div className="font-medium text-[#1C1B19]">{item.customerName}</div>
+                                <div className="font-mono text-[11px] text-[#6A645B]">{item.customerPhone}</div>
+                                <div className="text-[11px] text-[#6A645B]">{item.customerEmail}</div>
+                              </td>
+                              <td className="py-3 pr-3 text-[#5A544C]">
+                                <div>{item.serviceTitle}</div>
+                                <div className="text-[11px] text-[#6A645B]">{item.projectDurationWeeks} wks · Valid {item.validityDate}</div>
+                              </td>
+                              <td className="py-3 pr-3">
+                                {paidDone ? (
+                                  <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Payment Done
+                                  </span>
+                                ) : bookedPending ? (
+                                  <span className="inline-flex items-center rounded border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                                    Booking Done · Payment Pending
+                                  </span>
+                                ) : (
+                                  <span className="font-medium text-[#1C1B19]">{item.status}</span>
+                                )}
+                              </td>
+                              <td className="py-3 pr-3 text-right font-mono tabular-nums font-medium text-[#1C1B19]">
+                                {formatInr(item.totalAmount)}
+                              </td>
+                              <td className="py-3 text-right">
+                                <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                  <a
+                                    href={buildQuotationWhatsappUrl(item, linkedBkg)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 rounded bg-[#25D366] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#1EBE5D]"
+                                  >
+                                    <MessageCircle className="h-3 w-3" />
+                                    WhatsApp
+                                  </a>
+                                  {item.status !== 'Accepted' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleConvertQuotationToBooking(item)}
+                                      className="rounded bg-amber-500 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-600"
+                                    >
+                                      Confirm Booking
+                                    </button>
+                                  )}
+                                  {linkedBkg && !paidDone && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMarkFullPayment(linkedBkg)}
+                                      className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
+                                    >
+                                      Mark Payment Done
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {qtnHasMore && (
+                  <div className="mt-4 flex justify-center">
+                    <button
+                      type="button"
+                      disabled={qtnLoadingMore}
+                      onClick={handleLoadMoreQuotations}
+                      className="rounded-md border border-[#D4CEC4] bg-white px-5 py-2 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] disabled:opacity-50"
+                    >
+                      {qtnLoadingMore ? 'Loading more quotations...' : 'Load More Quotations'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {/* TAB: BOOKINGS */}
           {tab === 'bookings' && (
             <div className="mt-6 space-y-4">
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#E4DFD8] bg-white px-4 py-2.5 text-xs text-[#5A544C]">
+                <span className="font-medium text-[#1C1B19]">Status Colors:</span>
+                <span className="inline-flex items-center gap-1.5 rounded border border-amber-300 bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  Booking Done · Payment Pending
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded border border-emerald-300 bg-emerald-100 px-2 py-0.5 font-medium text-emerald-900">
+                  <span className="h-2 w-2 rounded-full bg-emerald-600" />
+                  Payment Done
+                </span>
+              </div>
               {filteredBookings.length === 0 ? (
                 <div className="rounded-xl border border-[#E4DFD8] bg-white p-10 text-center text-sm text-[#5A544C]">
                   {q ? 'No bookings match your search.' : 'No confirmed bookings yet.'}
                 </div>
               ) : (
-                filteredBookings.map((b) => (
-                  <div key={b.id} className="rounded-xl border border-[#E4DFD8] bg-white p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="font-mono text-xs text-[#B85C38]">{b.bookingNumber}</span>
-                        <span className="ml-2 text-xs text-[#6A645B]">{b.projectStatus}</span>
+                filteredBookings.map((b) => {
+                  const paidDone = isBookingFullyPaid(b);
+                  const balanceDue = Math.max(0, b.totalAmount - b.paidAmount);
+                  const cardTone = paidDone
+                    ? 'border-emerald-300 border-l-4 border-l-emerald-600 bg-emerald-50/40'
+                    : 'border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/50';
+                  return (
+                    <div key={b.id} className={`rounded-xl border p-6 ${cardTone}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-[#B85C38]">{b.bookingNumber}</span>
+                          <span className="text-xs text-[#6A645B]">{b.projectStatus}</span>
+                          {paidDone ? (
+                            <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Payment Done
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                              Booking Done · Payment Pending
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={buildBookingWhatsappUrl(b)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-md bg-[#25D366] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1EBE5D]"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp Customer
+                          </a>
+                          {!paidDone && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkFullPayment(b)}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Mark Full Payment Done
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setProgressBooking(b)}
+                            className="rounded-md bg-[#1C1B19] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#B85C38]"
+                          >
+                            Post Progress Update
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setProgressBooking(b)}
-                        className="rounded-md bg-[#1C1B19] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#B85C38]"
-                      >
-                        Post Progress Update
-                      </button>
-                    </div>
-                    <h3 className="mt-2 font-display text-xl text-[#1C1B19]">
-                      {b.serviceTitle} — {b.customerName}
-                    </h3>
-                    <p className="mt-1 text-xs text-[#6A645B] tabular-nums">
-                      Collected {formatInr(b.paidAmount)} / {formatInr(b.totalAmount)} · Manager: {b.projectManager}
-                    </p>
-                    {b.paymentSchedule && b.paymentSchedule.length > 0 && (
-                      <div className="mt-4 grid gap-2 border-t border-[#ECE8E1] pt-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {b.paymentSchedule.map((ms) => (
-                          <div key={ms.id} className="flex items-center justify-between rounded border border-[#E4DFD8] px-3 py-2 text-xs">
-                            <div>
-                              <div className="font-medium text-[#1C1B19]">{ms.stage}</div>
-                              <div className="font-mono text-[#6A645B]">{formatInr(ms.amount)}</div>
-                            </div>
-                            {ms.status === 'Paid' ? (
-                              <span className="font-medium text-emerald-700">Paid</span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleRecordPayment(b, ms.id)}
-                                className="rounded bg-[#1C1B19] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#B85C38]"
-                              >
-                                Mark Paid
-                              </button>
-                            )}
+                      <h3 className="mt-2 font-display text-xl text-[#1C1B19]">
+                        {b.serviceTitle} — {b.customerName}
+                      </h3>
+
+                      <div className="mt-3 grid gap-3 rounded-lg border border-[#E4DFD8]/80 bg-white/80 p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8D867B]">Contact</div>
+                          <div className="mt-0.5 font-mono text-[#1C1B19]">{b.customerPhone || '—'}</div>
+                          <div className="truncate text-[#6A645B]">{b.customerEmail || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8D867B]">Site Address</div>
+                          <div className="mt-0.5 text-[#4A453E]">{b.projectAddress || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8D867B]">Reference</div>
+                          <div className="mt-0.5 font-mono text-[#1C1B19]">{b.quotationNumber || '—'}</div>
+                          <div className="text-[#6A645B]">Manager: {b.projectManager}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[#8D867B]">Payment Summary</div>
+                          <div className="mt-0.5 font-mono font-semibold tabular-nums text-[#1C1B19]">
+                            {formatInr(b.paidAmount)} / {formatInr(b.totalAmount)}
                           </div>
-                        ))}
+                          <div className={`font-medium tabular-nums ${paidDone ? 'text-emerald-700' : 'text-amber-800'}`}>
+                            {paidDone ? 'Fully Settled' : `Balance Due: ${formatInr(balanceDue)}`}
+                          </div>
+                        </div>
                       </div>
-                    )}
-                    <div className="mt-3 border-t border-[#ECE8E1] pt-3">
-                      <button
-                        type="button"
-                        onClick={() => setOpenMapId(openMapId === b.id ? null : b.id)}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1B19] hover:text-[#B85C38]"
-                      >
-                        <MapPin className="h-3.5 w-3.5 text-[#B85C38]" />
-                        {openMapId === b.id ? 'Hide Site Map' : 'Track / Update Site Pin on Google Maps'}
-                      </button>
-                      {openMapId === b.id && (
-                        <div className="mt-3">
-                          <SiteLocationMap
-                            value={b.siteCoordinates || DEFAULT_CHENNAI_COORDS}
-                            editable
-                            label={`${b.bookingNumber} · Site Coordinates`}
-                            heightClass="h-[260px]"
+
+                      {b.paymentSchedule && b.paymentSchedule.length > 0 && (
+                        <div className="mt-4 grid gap-2 border-t border-[#ECE8E1] pt-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {b.paymentSchedule.map((ms) => (
+                            <div
+                              key={ms.id}
+                              className={`flex items-center justify-between rounded border px-3 py-2 text-xs ${
+                                ms.status === 'Paid'
+                                  ? 'border-emerald-300 bg-emerald-50/70'
+                                  : 'border-amber-200 bg-amber-50/60'
+                              }`}
+                            >
+                              <div>
+                                <div className="font-medium text-[#1C1B19]">{ms.stage}</div>
+                                <div className="font-mono text-[#6A645B]">{formatInr(ms.amount)}</div>
+                              </div>
+                              {ms.status === 'Paid' ? (
+                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  Paid
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRecordPayment(b, ms.id)}
+                                  className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-emerald-600"
+                                >
+                                  Mark Paid
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="mt-3 border-t border-[#ECE8E1] pt-3">
+                        <button
+                          type="button"
+                          onClick={() => setOpenMapId(openMapId === b.id ? null : b.id)}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1B19] hover:text-[#B85C38]"
+                        >
+                          <MapPin className="h-3.5 w-3.5 text-[#B85C38]" />
+                          {openMapId === b.id ? 'Hide Site Map' : 'Track / Update Site Pin on Google Maps'}
+                        </button>
+                        {openMapId === b.id && (
+                          <div className="mt-3">
+                            <SiteLocationMap
+                              value={b.siteCoordinates || DEFAULT_CHENNAI_COORDS}
+                              editable
+                              label={`${b.bookingNumber} · Site Coordinates`}
+                              heightClass="h-[260px]"
                               onChange={async (coords) => {
                                 await updateBookingInFirestore(b.id, { siteCoordinates: coords }, actorEmail);
                                 await Promise.all([refreshBookings(), refreshAuditLogs()]);
                                 setNotice({ type: 'ok', text: `Updated site coordinates for ${b.bookingNumber}.` });
                               }}
-                          />
-                        </div>
-                      )}
+                            />
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
               {bkgHasMore && (
                 <div className="flex justify-center pt-2">

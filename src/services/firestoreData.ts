@@ -902,12 +902,13 @@ export async function listBookingsPage(
 export async function createBookingFromQuotationInFirestore(
   quotation: Quotation,
   projectAddress: string,
-  actorEmail: string
+  actorEmail: string,
+  siteCoordinates?: { lat: number; lng: number }
 ): Promise<Booking> {
   const path = 'bookings';
   const year = new Date().getFullYear();
   const bookingNumber = `KB-BK-${year}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-  const docData = {
+  const docData: Record<string, unknown> = {
     bookingNumber,
     customerId: quotation.customerId || '',
     customerName: clampStr(quotation.customerName, 140),
@@ -916,7 +917,7 @@ export async function createBookingFromQuotationInFirestore(
     quotationId: quotation.id,
     quotationNumber: quotation.quotationNumber,
     serviceTitle: clampStr(quotation.serviceTitle, 160),
-    projectAddress: clampStr(projectAddress || 'Chennai, Tamil Nadu', 500),
+    projectAddress: clampStr(projectAddress || 'Tamil Nadu', 500),
     projectStatus: 'Booking Confirmed' as const,
     projectManager: 'Lead Site Engineer',
     totalAmount: clampNum(quotation.totalAmount, 1000000000),
@@ -926,6 +927,12 @@ export async function createBookingFromQuotationInFirestore(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (siteCoordinates && Number.isFinite(siteCoordinates.lat) && Number.isFinite(siteCoordinates.lng)) {
+    docData.siteCoordinates = {
+      lat: Math.max(-90, Math.min(90, Number(siteCoordinates.lat))),
+      lng: Math.max(-180, Math.min(180, Number(siteCoordinates.lng))),
+    };
+  }
 
   try {
     const bookingRef = doc(collection(db, path));
@@ -1053,6 +1060,79 @@ export async function recordManualPaymentInFirestore(
       updatedAt: serverTimestamp(),
     });
     appendAuditToBatch(batch, actorEmail, 'PAYMENT_RECORDED', 'payment', paymentReference, `Recorded ₹${ms.amount} for ${booking.bookingNumber}`);
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'payments');
+  }
+}
+
+export async function recordFullPaymentInFirestore(
+  booking: Booking,
+  mode: string,
+  actorEmail: string
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const stamp = Date.now().toString(36).toUpperCase();
+  const remainingMilestones = (booking.paymentSchedule || []).filter((m) => m.status !== 'Paid');
+  const updatedSchedule = (booking.paymentSchedule || []).map((m, idx) =>
+    m.status === 'Paid'
+      ? m
+      : { ...m, status: 'Paid' as const, paidAt: nowIso, paymentId: `KB-PAY-${stamp}-${idx + 1}` }
+  );
+  const scheduledPaid = updatedSchedule
+    .filter((m) => m.status === 'Paid')
+    .reduce((sum, m) => sum + Number(m.amount || 0), 0);
+  const balanceDue = Math.max(0, Number(booking.totalAmount || 0) - Number(booking.paidAmount || 0));
+  const finalPaidAmount = Math.max(Number(booking.totalAmount || 0), scheduledPaid);
+
+  try {
+    const batch = writeBatch(db);
+    if (remainingMilestones.length > 0) {
+      remainingMilestones.forEach((ms) => {
+        const idx = (booking.paymentSchedule || []).findIndex((x) => x.id === ms.id);
+        const paymentReference = `KB-PAY-${stamp}-${idx + 1}`;
+        batch.set(doc(collection(db, 'payments')), {
+          paymentReference,
+          customerName: clampStr(booking.customerName, 140),
+          bookingId: booking.id,
+          bookingNumber: booking.bookingNumber,
+          milestoneStage: clampStr(ms.stage, 160),
+          amountInr: clampNum(ms.amount, 1000000000),
+          currency: 'INR',
+          status: 'Paid',
+          mode: clampStr(mode || 'Bank Transfer / UPI', 60),
+          refundStatus: 'None',
+          createdAt: serverTimestamp(),
+        });
+      });
+    } else if (balanceDue > 0) {
+      batch.set(doc(collection(db, 'payments')), {
+        paymentReference: `KB-PAY-${stamp}-FULL`,
+        customerName: clampStr(booking.customerName, 140),
+        bookingId: booking.id,
+        bookingNumber: booking.bookingNumber,
+        milestoneStage: 'Full Balance Settlement',
+        amountInr: clampNum(balanceDue, 1000000000),
+        currency: 'INR',
+        status: 'Paid',
+        mode: clampStr(mode || 'Bank Transfer / UPI', 60),
+        refundStatus: 'None',
+        createdAt: serverTimestamp(),
+      });
+    }
+    batch.update(doc(db, 'bookings', booking.id), {
+      paymentSchedule: updatedSchedule,
+      paidAmount: finalPaidAmount,
+      updatedAt: serverTimestamp(),
+    });
+    appendAuditToBatch(
+      batch,
+      actorEmail,
+      'FULL_PAYMENT_RECORDED',
+      'booking',
+      booking.id,
+      `Marked full payment done (₹${finalPaidAmount}) for ${booking.bookingNumber}`
+    );
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'payments');

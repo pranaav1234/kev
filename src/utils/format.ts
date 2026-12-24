@@ -22,6 +22,7 @@ export function formatSqFt(sqft: number): string {
 }
 
 export function buildWhatsappUrl(numberDigits: string, message: string): string {
-  const clean = (numberDigits || '918825898977').replace(/\D/g, '');
-  return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+  const digits = (numberDigits || '918825898977').replace(/\D/g, '');
+  const normalized = digits.length === 10 ? `91${digits}` : digits.length === 11 && digits.startsWith('0') ? `91${digits.slice(1)}` : digits;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
 }

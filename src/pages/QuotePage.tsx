@@ -41,6 +41,7 @@ export function QuotePage() {
     customerName: string;
     location: string;
     phone: string;
+    viaWhatsapp?: boolean;
   } | null>(null);
 
   const [form, setForm] = useState({
@@ -85,8 +86,8 @@ export function QuotePage() {
       setError('Please enter the building location or Chennai locality.');
       return false;
     }
-    if (step === 2 && form.workDescription.trim().length < 10) {
-      setError('Please describe your work requirements (at least 10 characters).');
+    if (step === 2 && form.workDescription.trim().length < 3) {
+      setError('Please describe your work requirements (at least 3 characters).');
       return false;
     }
     if (step === 3) {
@@ -116,7 +117,7 @@ export function QuotePage() {
     if (validateStep()) setStep((s) => Math.min(STEPS.length - 1, s + 1));
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (viaWhatsapp = false) => {
     if (!validateStep()) return;
     setError('');
     setSubmitting(true);
@@ -153,6 +154,7 @@ export function QuotePage() {
         customerName: form.name.trim(),
         location: form.location.trim(),
         phone: form.phone.trim(),
+        viaWhatsapp,
       });
     } catch (err) {
       if (isQuotaExceededError(err)) {
@@ -171,13 +173,20 @@ export function QuotePage() {
 
   const directWhatsappMessage = [
     `Hello ${siteContent?.companyName || 'Kaveri Buildcraft'}, I would like to book a site visit & request a quote.`,
-    form.selectedServiceTitle ? `Service: ${form.selectedServiceTitle}` : '',
+    form.selectedServiceTitle ? `Service: ${form.selectedServiceTitle} (${form.serviceCategory})` : '',
+    form.propertyType ? `Property: ${form.propertyType} · ${form.buildingCondition}` : '',
     form.location.trim() ? `Location: ${form.location.trim()}` : '',
-    form.propertyType ? `Property: ${form.propertyType} (${form.builtUpAreaSqFt || 0} sq.ft)` : '',
+    `Area: Plot ${form.plotAreaSqFt || 0} sq.ft · Built-up ${form.builtUpAreaSqFt || 0} sq.ft · ${form.floors || 1} floor(s)`,
+    form.workDescription.trim() ? `Work Details: ${form.workDescription.trim()}` : '',
+    form.materialPreference ? `Material: ${form.materialPreference}` : '',
+    form.timeline ? `Timeline: ${form.timeline}` : '',
     form.budgetRange ? `Budget: ${form.budgetRange}` : '',
+    form.additionalRequirements.trim() ? `Notes: ${form.additionalRequirements.trim()}` : '',
     form.name.trim() ? `Name: ${form.name.trim()}` : '',
     form.phone.trim() ? `Phone: ${form.phone.trim()}` : '',
-    form.workDescription.trim() ? `Details: ${form.workDescription.trim()}` : '',
+    form.email.trim() ? `Email: ${form.email.trim()}` : '',
+    form.siteAddress.trim() ? `Site Address: ${form.siteAddress.trim()}` : '',
+    `Site Pin: https://maps.google.com/?q=${siteCoordinates.lat.toFixed(5)},${siteCoordinates.lng.toFixed(5)}`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -192,25 +201,40 @@ export function QuotePage() {
       siteContent?.whatsappNumber || '918825898977',
       [
         `Hello ${siteContent?.companyName || 'Kaveri Buildcraft'},`,
-        `I just submitted booking request ${submittedEnquiry.enquiryNumber}.`,
+        `Booking Reference: ${submittedEnquiry.enquiryNumber}`,
         `Service: ${submittedEnquiry.selectedServiceTitle}`,
+        `Property: ${form.propertyType} (${form.buildingCondition})`,
+        `Area: Plot ${form.plotAreaSqFt || 0} sq.ft · Built-up ${form.builtUpAreaSqFt || 0} sq.ft · ${form.floors || 1} floor(s)`,
+        `Work Details: ${form.workDescription.trim()}`,
+        `Material: ${form.materialPreference} · Timeline: ${form.timeline} · Budget: ${form.budgetRange}`,
+        form.additionalRequirements.trim() ? `Notes: ${form.additionalRequirements.trim()}` : '',
         `Name: ${submittedEnquiry.customerName}`,
         `Phone: ${submittedEnquiry.phone}`,
         `Location: ${submittedEnquiry.location}`,
-        'I can share floor plans or site photos here if needed.',
-      ].join('\n')
+        `Site Address: ${form.siteAddress.trim()}`,
+        `Site Pin: https://maps.google.com/?q=${siteCoordinates.lat.toFixed(5)},${siteCoordinates.lng.toFixed(5)}`,
+      ]
+        .filter(Boolean)
+        .join('\n')
     );
     return (
       <div className="mx-auto max-w-2xl px-6 py-24 text-center">
         <CheckCircle2 className="mx-auto h-12 w-12 text-[#2F855A]" />
-        <h1 className="mt-5 font-display text-3xl font-medium text-[#1C1B19]">Booking Request Received</h1>
+        <h1 className="mt-5 font-display text-3xl font-medium text-[#1C1B19]">
+          {submittedEnquiry.viaWhatsapp ? 'Saved to Admin — Ready to Send on WhatsApp' : 'Booking Request Received'}
+        </h1>
         <p className="mt-3 text-sm leading-relaxed text-[#5A544C]">
-          Thank you, <strong>{submittedEnquiry.customerName}</strong>! Your request for{' '}
-          <strong>{submittedEnquiry.selectedServiceTitle}</strong> has been saved directly to our engineering team&apos;s
-          private Admin Console. Our coordinator will call or WhatsApp you shortly to confirm your site visit.
+          Thank you, <strong>{submittedEnquiry.customerName}</strong>! Your full request for{' '}
+          <strong>{submittedEnquiry.selectedServiceTitle}</strong> has been saved directly to our Admin Console.
+          {submittedEnquiry.viaWhatsapp
+            ? ' Tap the green button below to send all details with your reference number on WhatsApp.'
+            : ' Our coordinator will call or WhatsApp you shortly to confirm your site visit.'}
         </p>
-        <div className="mt-6 rounded-lg border border-[#E4DFD8] bg-[#FFFFFF] p-6">
-          <p className="text-xs text-[#6A645B]">Your Booking Reference Number</p>
+        <div className="mt-6 rounded-lg border border-amber-300 bg-amber-50 p-6">
+          <span className="inline-block rounded-full bg-amber-200 px-3 py-0.5 text-[11px] font-semibold text-amber-950">
+            Booking Submitted · Payment Pending
+          </span>
+          <p className="mt-3 text-xs text-[#6A645B]">Your Booking Reference Number</p>
           <p className="mt-1 font-mono text-2xl font-medium text-[#1C1B19]">{submittedEnquiry.enquiryNumber}</p>
           <p className="mt-2 text-xs text-[#6A645B]">
             Have floor plans or site photos? Send them on WhatsApp with this reference number.
@@ -221,10 +245,10 @@ export function QuotePage() {
             href={waConfirmUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-md bg-[#1C1B19] px-6 py-3 text-sm font-medium text-white hover:bg-[#B85C38]"
+            className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-6 py-3 text-sm font-medium text-white hover:bg-emerald-700"
           >
             <MessageCircle className="h-4 w-4" />
-            Chat on WhatsApp
+            Send Details on WhatsApp
           </a>
           <Link
             to="/"
@@ -398,12 +422,12 @@ export function QuotePage() {
           <div className="space-y-5">
             <h2 className="font-display text-2xl font-medium text-[#1C1B19]">3. Project requirements</h2>
             <div>
-              <label className="block text-xs font-medium text-[#1C1B19]">Work Description *</label>
+              <label className="block text-xs font-medium text-[#1C1B19]">Work Description * (min. 3 characters)</label>
               <textarea
                 rows={4}
                 value={form.workDescription}
                 onChange={(e) => setForm({ ...form, workDescription: e.target.value })}
-                placeholder="Describe bedrooms, demolition/structural work, kitchen or bath counts, waterproofing concerns, etc."
+                placeholder="e.g. 2 BHK, kitchen remodel, roof waterproofing, or full villa details..."
                 className="mt-1.5 w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
               />
             </div>
@@ -595,19 +619,19 @@ export function QuotePage() {
             </button>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
-              <a
-                href={directWhatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#D4CEC4] px-4 py-2.5 text-sm font-medium text-[#1C1B19] hover:border-[#1C1B19]"
-              >
-                <MessageCircle className="h-4 w-4" />
-                WhatsApp
-              </a>
               <button
                 type="button"
                 disabled={submitting}
-                onClick={handleSubmit}
+                onClick={() => handleSubmit(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <MessageCircle className="h-4 w-4 text-emerald-700" />
+                {submitting ? 'Saving...' : 'Save & Send on WhatsApp'}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleSubmit(false)}
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#B85C38] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#944628] disabled:opacity-50"
               >
                 {submitting ? 'Saving booking...' : 'Submit Booking Request'}

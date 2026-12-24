@@ -160,7 +160,7 @@ service cloud.firestore {
         && data.requirements is map
         && data.requirements.keys().hasAll(['workDescription', 'materialPreference', 'timeline', 'budgetRange', 'additionalRequirements'])
         && data.requirements.keys().hasOnly(['workDescription', 'materialPreference', 'timeline', 'budgetRange', 'additionalRequirements'])
-        && isValidString(data.requirements.workDescription, 10, 3000)
+        && isValidString(data.requirements.workDescription, 3, 3000)
         && data.requirements.materialPreference in ['Standard', 'Premium', 'Architectural Bespoke']
         && isValidString(data.requirements.timeline, 1, 80)
         && isValidString(data.requirements.budgetRange, 1, 80)
