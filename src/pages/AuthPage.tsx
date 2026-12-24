@@ -218,6 +218,22 @@ export function AuthPage({
             </div>
           ) : mode === 'login' ? (
             <div className="space-y-5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleGoogleSignIn}
+                className="flex w-full items-center justify-center gap-2 rounded-md bg-[#1C1B19] py-3 text-sm font-medium text-white hover:bg-[#B85C38] disabled:opacity-50"
+              >
+                <ShieldCheck className="h-4 w-4 text-[#E6A484]" />
+                Continue with Google
+              </button>
+
+              <div className="flex items-center gap-3 text-[11px] text-[#8D867B]">
+                <div className="h-px flex-1 bg-[#E4DFD8]" />
+                <span>or sign in with email &amp; password</span>
+                <div className="h-px flex-1 bg-[#E4DFD8]" />
+              </div>
+
               <form onSubmit={handleEmailSignIn} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-[#1C1B19]">Email Address</label>
@@ -267,28 +283,12 @@ export function AuthPage({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="flex w-full items-center justify-center gap-2 rounded-md bg-[#1C1B19] py-3 text-sm font-medium text-white hover:bg-[#B85C38] disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-2 rounded-md border border-[#D4CEC4] bg-[#FFFFFF] py-2.5 text-sm font-medium text-[#1C1B19] hover:border-[#1C1B19] disabled:opacity-50"
                 >
                   <KeyRound className="h-4 w-4" />
                   {busy ? 'Signing in...' : 'Sign In'}
                 </button>
               </form>
-
-              <div className="flex items-center gap-3 text-[11px] text-[#8D867B]">
-                <div className="h-px flex-1 bg-[#E4DFD8]" />
-                <span>or</span>
-                <div className="h-px flex-1 bg-[#E4DFD8]" />
-              </div>
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleGoogleSignIn}
-                className="flex w-full items-center justify-center gap-2 rounded-md border border-[#D4CEC4] bg-[#FFFFFF] py-2.5 text-sm font-medium text-[#1C1B19] hover:border-[#1C1B19] disabled:opacity-50"
-              >
-                <ShieldCheck className="h-4 w-4 text-[#B85C38]" />
-                Continue with Google
-              </button>
 
               <p className="text-center text-[11px] leading-relaxed text-[#6A645B]">
                 Connected directly to Firebase Cloud. First time using Email &amp; Password? Enable it under{' '}

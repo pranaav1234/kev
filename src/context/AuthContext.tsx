@@ -77,6 +77,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     await current.reload();
+    await current.getIdToken(true);
     setUser(await mapFirebaseUser(current));
   }, []);
 

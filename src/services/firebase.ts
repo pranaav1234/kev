@@ -1,11 +1,23 @@
 import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, getAuth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      typeof window !== 'undefined'
+        ? { experimentalForceLongPolling: true, ignoreUndefinedProperties: true }
+        : { ignoreUndefinedProperties: true },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -95,11 +107,15 @@ export function isQuotaExceededError(err: unknown): boolean {
   return msg.toLowerCase().includes('quota exceeded');
 }
 
-export async function testConnection(): Promise<void> {
+export async function testConnection(retried = false): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
+      if (!retried) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        return testConnection(true);
+      }
       console.error('Please check your Firebase configuration: the client is offline.');
     }
   }
