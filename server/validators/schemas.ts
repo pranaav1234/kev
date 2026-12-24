@@ -49,6 +49,7 @@ export const claimAdminSchema = z.object({
   email: z.string().trim().email().toLowerCase(),
   phone: z.string().trim().min(10),
   password: z.string().min(8, 'Admin password must be at least 8 characters').max(100),
+  setupToken: z.string().trim().optional(),
 });
 
 export const enquirySchema = z.object({

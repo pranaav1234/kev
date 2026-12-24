@@ -50,6 +50,60 @@ const upload = multer({
   },
 });
 
+export function verifyMagicBytes(header: Buffer, ext: string): boolean {
+  const normalizedExt = ext.toLowerCase();
+  if (normalizedExt === '.jpg' || normalizedExt === '.jpeg') {
+    return header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+  }
+  if (normalizedExt === '.png') {
+    return (
+      header.length >= 8 &&
+      header[0] === 0x89 &&
+      header[1] === 0x50 &&
+      header[2] === 0x4e &&
+      header[3] === 0x47 &&
+      header[4] === 0x0d &&
+      header[5] === 0x0a &&
+      header[6] === 0x1a &&
+      header[7] === 0x0a
+    );
+  }
+  if (normalizedExt === '.webp') {
+    return (
+      header.length >= 12 &&
+      header.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      header.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (normalizedExt === '.pdf') {
+    return header.length >= 5 && header.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  return false;
+}
+
+function readHeaderBytes(filePath: string, length = 16): Buffer {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(length);
+    const bytesRead = fs.readSync(fd, buf, 0, length, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function removeUploadedFiles(files: Express.Multer.File[]): void {
+  for (const f of files) {
+    try {
+      if (f.path && fs.existsSync(f.path)) {
+        fs.unlinkSync(f.path);
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+}
+
 const router = Router();
 
 // Public file upload so visitors can attach photos/floor plans during booking without signing in
@@ -60,6 +114,26 @@ router.post('/', uploadLimiter, (req: Request, res: Response) => {
       return;
     }
     const files = (req.files as Express.Multer.File[]) || [];
+
+    // Verify real file signatures (magic bytes), not just MIME type or extension
+    for (const file of files) {
+      const ext = path.extname(file.filename).toLowerCase();
+      let valid = false;
+      try {
+        const header = readHeaderBytes(file.path, 16);
+        valid = verifyMagicBytes(header, ext);
+      } catch {
+        valid = false;
+      }
+      if (!valid) {
+        removeUploadedFiles(files);
+        res.status(400).json({
+          error: `Uploaded file "${file.originalname.replace(/[^\w.\-\s]/g, '').slice(0, 80)}" failed content signature validation.`,
+        });
+        return;
+      }
+    }
+
     const uploaded = files.map((file) => ({
       id: `doc-${uuidv4().slice(0, 8)}`,
       originalName: file.originalname.replace(/[^\w.\-\s]/g, '').slice(0, 120),

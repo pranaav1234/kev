@@ -266,6 +266,7 @@ export interface SiteContent {
 export interface SystemStatus {
   adminConfigured: boolean;
   adminOtpConfigured?: boolean;
+  setupTokenRequired?: boolean;
   envAdminOverride: boolean;
   smsConfigured: boolean;
   razorpayConfigured: boolean;

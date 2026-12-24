@@ -6,8 +6,8 @@ import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { createServer as createViteServer } from 'vite';
 import { connectDatabase, isMongoConnected } from './server/config/db';
-import { env } from './server/config/env';
-import { getStore } from './server/data/repository';
+import { env, validateProductionEnv } from './server/config/env';
+import { getStore, hydrateStoreFromMongo } from './server/data/repository';
 import { noSqlSanitizerMiddleware, verifyCookieCsrf } from './server/middleware/auth';
 import adminRoutes from './server/routes/adminRoutes';
 import authRoutes from './server/routes/authRoutes';
@@ -18,9 +18,14 @@ import quotationRoutes from './server/routes/quotationRoutes';
 import uploadRoutes from './server/routes/uploadRoutes';
 
 async function bootstrap() {
-  await connectDatabase();
-  // Ensure seed store is initialized on boot
-  getStore();
+  validateProductionEnv();
+  const dbResult = await connectDatabase();
+  if (dbResult.mode === 'mongodb' && isMongoConnected()) {
+    await hydrateStoreFromMongo();
+  } else {
+    // Ensure local seed store is initialized on boot in non-Mongo dev/preview
+    getStore();
+  }
 
   const app = express();
   app.set('trust proxy', 1);
@@ -37,16 +42,19 @@ async function bootstrap() {
     })
   );
 
-  // Explicit CORS (reflect request origin when same-host or matches APP_URL; never wildcard with credentials)
+  // Explicit CORS (reflect request origin when allowlisted; never wildcard with credentials)
+  const normalizedAppUrl = env.appUrl.replace(/\/+$/, '');
   app.use(
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
+        const normalizedOrigin = origin.replace(/\/+$/, '');
         if (
-          origin.includes('localhost') ||
-          origin.includes('127.0.0.1') ||
-          origin.endsWith('.run.app') ||
-          origin === env.appUrl
+          normalizedOrigin.includes('localhost') ||
+          normalizedOrigin.includes('127.0.0.1') ||
+          normalizedOrigin.endsWith('.run.app') ||
+          normalizedOrigin === normalizedAppUrl ||
+          env.corsAllowedOrigins.includes(normalizedOrigin)
         ) {
           return callback(null, true);
         }

@@ -27,7 +27,7 @@ export async function sendEmail(input: {
 }): Promise<{ delivered: boolean; mode: 'smtp' | 'unconfigured' }> {
   const transporter = getTransporter();
   if (!transporter) {
-    console.log(`[Email - SMTP unconfigured] To: ${input.to} | Subject: ${input.subject}`);
+    console.log('[Email] SMTP is not configured; email delivery skipped.');
     return { delivered: false, mode: 'unconfigured' };
   }
   await transporter.sendMail({

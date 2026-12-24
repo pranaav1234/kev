@@ -3,7 +3,14 @@ import bcrypt from 'bcryptjs';
 import { Router, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env';
-import { generateId, getStore, persistStore, pushAuditLog, pushNotification } from '../data/repository';
+import {
+  claimAdminAtomicallyInMongo,
+  generateId,
+  getStore,
+  persistStore,
+  pushAuditLog,
+  pushNotification,
+} from '../data/repository';
 import {
   AuthenticatedRequest,
   hashSecretValue,
@@ -77,11 +84,26 @@ function setSessionCookie(res: Response, token: string): void {
   });
 }
 
+let claimAdminInFlight = false;
+
+export function verifySetupTokenTimingSafe(provided: string, expected: string): boolean {
+  if (!expected) return false;
+  const a = Buffer.from(provided || '', 'utf-8');
+  const b = Buffer.from(expected, 'utf-8');
+  if (a.length !== b.length) {
+    // Run dummy compare to keep branch timing consistent
+    crypto.timingSafeEqual(b, b);
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
 // Check whether first-run admin setup is needed and which integrations are live
 router.get('/status', (_req: Request, res: Response) => {
   res.json({
     adminConfigured: hasConfiguredAdmin(),
     adminOtpConfigured: hasConfiguredAdminOtp(),
+    setupTokenRequired: Boolean(env.adminSetupToken || env.isProduction),
     envAdminOverride: Boolean(env.adminEmail && env.adminPassword),
     smsConfigured: env.hasMsg91,
     razorpayConfigured: env.hasRazorpay,
@@ -90,62 +112,96 @@ router.get('/status', (_req: Request, res: Response) => {
   });
 });
 
-// One-time inline admin account claim (locked permanently once claimed or if env vars are set)
+// One-time inline admin account claim (protected by ADMIN_SETUP_TOKEN when set or in production, and locked atomically)
 router.post('/claim-admin', authLimiter, async (req: Request, res: Response) => {
   if (hasConfiguredAdmin()) {
     res.status(403).json({ error: 'Administrator account is already configured.' });
     return;
   }
+  if (claimAdminInFlight) {
+    res.status(409).json({ error: 'Administrator setup is already in progress.' });
+    return;
+  }
+
   const parsed = claimAdminSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid details.' });
     return;
   }
+
+  // Require ADMIN_SETUP_TOKEN in production, and enforce it whenever configured
+  if (env.isProduction && !env.adminSetupToken) {
+    res.status(503).json({
+      error: 'Administrator setup token (ADMIN_SETUP_TOKEN) must be configured in server environment secrets before claiming admin in production.',
+    });
+    return;
+  }
+  if (env.adminSetupToken && !verifySetupTokenTimingSafe(parsed.data.setupToken || '', env.adminSetupToken)) {
+    res.status(403).json({ error: 'Invalid administrator setup token.' });
+    return;
+  }
+
   const phone = normalizeIndianPhone(parsed.data.phone);
   if (!phone) {
     res.status(400).json({ error: 'Enter a valid 10-digit Indian mobile number.' });
     return;
   }
 
-  const store = getStore();
-  if (store.users.some((u) => u.email === parsed.data.email || u.phone === phone)) {
-    res.status(409).json({ error: 'An account with this email or mobile number already exists.' });
-    return;
+  claimAdminInFlight = true;
+  try {
+    if (hasConfiguredAdmin()) {
+      res.status(403).json({ error: 'Administrator account is already configured.' });
+      return;
+    }
+
+    const store = getStore();
+    if (store.users.some((u) => u.email === parsed.data.email || u.phone === phone)) {
+      res.status(409).json({ error: 'An account with this email or mobile number already exists.' });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+    const now = new Date().toISOString();
+    const admin: UserRecord = {
+      id: generateId('usr'),
+      name: parsed.data.name,
+      email: parsed.data.email,
+      phone,
+      passwordHash,
+      role: 'admin',
+      emailVerified: true,
+      phoneVerified: true,
+      addresses: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const mongoClaimAllowed = await claimAdminAtomicallyInMongo(admin);
+    if (!mongoClaimAllowed) {
+      res.status(403).json({ error: 'Administrator account is already configured.' });
+      return;
+    }
+
+    store.users.push(admin);
+    store.meta.adminClaimed = true;
+    persistStore();
+
+    pushAuditLog({
+      actorId: admin.id,
+      actorEmail: admin.email,
+      actorRole: 'admin',
+      action: 'ADMIN_CLAIMED',
+      entityType: 'User',
+      entityId: admin.id,
+      details: 'Initial administrator account claimed via protected first-run setup.',
+    });
+
+    const token = signAccessToken(admin);
+    setSessionCookie(res, token);
+    res.status(201).json({ user: sanitizeUser(admin), token });
+  } finally {
+    claimAdminInFlight = false;
   }
-
-  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-  const now = new Date().toISOString();
-  const admin: UserRecord = {
-    id: generateId('usr'),
-    name: parsed.data.name,
-    email: parsed.data.email,
-    phone,
-    passwordHash,
-    role: 'admin',
-    emailVerified: true,
-    phoneVerified: true,
-    addresses: [],
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  store.users.push(admin);
-  store.meta.adminClaimed = true;
-  persistStore();
-
-  pushAuditLog({
-    actorId: admin.id,
-    actorEmail: admin.email,
-    actorRole: 'admin',
-    action: 'ADMIN_CLAIMED',
-    entityType: 'User',
-    entityId: admin.id,
-    details: 'Initial administrator account claimed via first-run setup.',
-  });
-
-  const token = signAccessToken(admin);
-  setSessionCookie(res, token);
-  res.status(201).json({ user: sanitizeUser(admin), token });
 });
 
 // Public customer registration (NEVER allows role escalation to admin)
@@ -635,6 +691,15 @@ router.post('/forgot-password', authLimiter, async (req: Request, res: Response)
     res.status(400).json({ error: 'Enter a valid email address.' });
     return;
   }
+  // Accurate delivery status without revealing account existence
+  if (!env.hasSmtp) {
+    res.status(503).json({
+      emailSent: false,
+      error: 'Password reset emails cannot be sent because SMTP is not configured on the server yet.',
+    });
+    return;
+  }
+
   const store = getStore();
   const user = store.users.find((u) => u.email === parsed.data.email);
   if (user) {
@@ -651,11 +716,9 @@ router.post('/forgot-password', authLimiter, async (req: Request, res: Response)
     }).catch(() => {});
   }
 
-  // Generic response prevents account enumeration
   res.json({
-    message: env.hasSmtp
-      ? 'If an account matches that email, a password reset code has been sent.'
-      : 'If an account matches that email, reset instructions are queued. Configure SMTP environment variables to deliver emails.',
+    emailSent: true,
+    message: 'If an account matches that email, a password reset code has been sent.',
   });
 });
 

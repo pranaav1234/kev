@@ -159,9 +159,24 @@ export function AdminDashboardPage() {
   const [scopeOfWork, setScopeOfWork] = useState(
     'Complete structural, civil, MEP, and finishing works as per site inspection.'
   );
+  const makeLineItemId = () => `li-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const [lineItems, setLineItems] = useState([
-    { title: 'Civil & Structural Materials', category: 'Material' as const, unit: 'sq.ft', quantity: 1000, unitRate: 1150 },
-    { title: 'Skilled Masonry & Labour', category: 'Labour' as const, unit: 'sq.ft', quantity: 1000, unitRate: 520 },
+    {
+      id: 'li-init-1',
+      title: 'Civil & Structural Materials',
+      category: 'Material' as const,
+      unit: 'sq.ft',
+      quantity: 1000,
+      unitRate: 1150,
+    },
+    {
+      id: 'li-init-2',
+      title: 'Skilled Masonry & Labour',
+      category: 'Labour' as const,
+      unit: 'sq.ft',
+      quantity: 1000,
+      unitRate: 520,
+    },
   ]);
   const [designCharges, setDesignCharges] = useState(45000);
   const [discountAmount, setDiscountAmount] = useState(0);
@@ -1278,8 +1293,22 @@ export function AdminDashboardPage() {
                             setQuoteEnquiry(enq);
                             const area = Math.max(100, enq.propertyDetails.builtUpAreaSqFt || 1000);
                             setLineItems([
-                              { title: 'Civil & Structural Materials', category: 'Material', unit: 'sq.ft', quantity: area, unitRate: 1150 },
-                              { title: 'Skilled Masonry & Labour', category: 'Labour', unit: 'sq.ft', quantity: area, unitRate: 520 },
+                              {
+                                id: makeLineItemId(),
+                                title: 'Civil & Structural Materials',
+                                category: 'Material',
+                                unit: 'sq.ft',
+                                quantity: area,
+                                unitRate: 1150,
+                              },
+                              {
+                                id: makeLineItemId(),
+                                title: 'Skilled Masonry & Labour',
+                                category: 'Labour',
+                                unit: 'sq.ft',
+                                quantity: area,
+                                unitRate: 520,
+                              },
                             ]);
                           }}
                           className="rounded-md bg-[#B85C38] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#944628]"
@@ -1724,7 +1753,17 @@ export function AdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    setLineItems((prev) => [...prev, { title: '', category: 'Material', unit: 'lot', quantity: 1, unitRate: 10000 }])
+                    setLineItems((prev) => [
+                      ...prev,
+                      {
+                        id: makeLineItemId(),
+                        title: '',
+                        category: 'Material',
+                        unit: 'lot',
+                        quantity: 1,
+                        unitRate: 10000,
+                      },
+                    ])
                   }
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#B85C38]"
                 >
@@ -1732,13 +1771,13 @@ export function AdminDashboardPage() {
                 </button>
               </div>
               <div className="mt-2 space-y-2">
-                {lineItems.map((li, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2">
+                {lineItems.map((li) => (
+                  <div key={li.id} className="grid grid-cols-12 gap-2">
                     <input
                       placeholder="Description"
                       value={li.title}
                       onChange={(e) =>
-                        setLineItems((arr) => arr.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
+                        setLineItems((arr) => arr.map((x) => (x.id === li.id ? { ...x, title: e.target.value } : x)))
                       }
                       className="col-span-5 rounded border border-[#D4CEC4] px-2.5 py-1.5 text-xs"
                     />
@@ -1746,7 +1785,7 @@ export function AdminDashboardPage() {
                       placeholder="Unit"
                       value={li.unit}
                       onChange={(e) =>
-                        setLineItems((arr) => arr.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))
+                        setLineItems((arr) => arr.map((x) => (x.id === li.id ? { ...x, unit: e.target.value } : x)))
                       }
                       className="col-span-2 rounded border border-[#D4CEC4] px-2 py-1.5 text-xs"
                     />
@@ -1754,7 +1793,9 @@ export function AdminDashboardPage() {
                       type="number"
                       value={li.quantity}
                       onChange={(e) =>
-                        setLineItems((arr) => arr.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))
+                        setLineItems((arr) =>
+                          arr.map((x) => (x.id === li.id ? { ...x, quantity: Number(e.target.value) } : x))
+                        )
                       }
                       className="col-span-2 rounded border border-[#D4CEC4] px-2 py-1.5 font-mono text-xs"
                     />
@@ -1762,13 +1803,15 @@ export function AdminDashboardPage() {
                       type="number"
                       value={li.unitRate}
                       onChange={(e) =>
-                        setLineItems((arr) => arr.map((x, i) => (i === idx ? { ...x, unitRate: Number(e.target.value) } : x)))
+                        setLineItems((arr) =>
+                          arr.map((x) => (x.id === li.id ? { ...x, unitRate: Number(e.target.value) } : x))
+                        )
                       }
                       className="col-span-2 rounded border border-[#D4CEC4] px-2 py-1.5 font-mono text-xs"
                     />
                     <button
                       type="button"
-                      onClick={() => setLineItems((arr) => arr.filter((_, i) => i !== idx))}
+                      onClick={() => setLineItems((arr) => arr.filter((x) => x.id !== li.id))}
                       className="col-span-1 flex items-center justify-center text-[#6A645B] hover:text-red-700"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

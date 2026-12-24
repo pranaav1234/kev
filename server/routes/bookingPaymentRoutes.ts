@@ -27,6 +27,22 @@ function formatInr(amount: number): string {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
 }
 
+export function validateWebhookPaymentEntity(
+  expected: { amountPaise: number; currency: string; razorpayOrderId: string },
+  entity: { order_id?: string; amount?: number; currency?: string }
+): { ok: boolean; reason?: string } {
+  if (!entity.order_id || entity.order_id !== expected.razorpayOrderId) {
+    return { ok: false, reason: 'Order ID mismatch' };
+  }
+  if (typeof entity.amount === 'number' && entity.amount !== expected.amountPaise) {
+    return { ok: false, reason: `Amount mismatch: expected ${expected.amountPaise}, received ${entity.amount}` };
+  }
+  if (typeof entity.currency === 'string' && entity.currency.toUpperCase() !== expected.currency.toUpperCase()) {
+    return { ok: false, reason: `Currency mismatch: expected ${expected.currency}, received ${entity.currency}` };
+  }
+  return { ok: true };
+}
+
 // Helper: idempotently mark payment captured, update booking & generate invoice
 async function finalizeCapturedPayment(payment: PaymentRecord, method = 'online') {
   const store = getStore();
@@ -284,6 +300,7 @@ paymentRouter.post('/create-order', requireAuth, async (req: AuthenticatedReques
       keyId: order.keyId,
       mode: order.mode,
     },
+    simulated: order.mode === 'sandbox_simulation',
     razorpayConfigured: env.hasRazorpay,
   });
 });
@@ -373,7 +390,18 @@ paymentRouter.post('/webhook', async (req: Request, res: Response) => {
 
   let payload: {
     event?: string;
-    payload?: { payment?: { entity?: { id?: string; order_id?: string; method?: string; status?: string } } };
+    payload?: {
+      payment?: {
+        entity?: {
+          id?: string;
+          order_id?: string;
+          amount?: number;
+          currency?: string;
+          method?: string;
+          status?: string;
+        };
+      };
+    };
   };
   try {
     payload = JSON.parse(rawBody.toString('utf-8'));
@@ -393,6 +421,24 @@ paymentRouter.post('/webhook', async (req: Request, res: Response) => {
   if (payload.event === 'payment.captured' && entity?.order_id) {
     const payment = store.payments.find((p) => p.razorpayOrderId === entity.order_id);
     if (payment) {
+      if (payment.mode === 'sandbox_simulation') {
+        res.status(400).json({ error: 'Simulated orders cannot be captured by webhook.' });
+        return;
+      }
+      const check = validateWebhookPaymentEntity(payment, entity);
+      if (!check.ok) {
+        pushAuditLog({
+          actorId: 'razorpay-webhook',
+          actorEmail: 'webhook@razorpay',
+          actorRole: 'guest',
+          action: 'PAYMENT_AMOUNT_MISMATCH',
+          entityType: 'Payment',
+          entityId: payment.paymentReference,
+          details: check.reason || 'Webhook entity validation failed.',
+        });
+        res.status(400).json({ error: check.reason || 'Payment details do not match order.' });
+        return;
+      }
       payment.webhookEventId = eventId;
       payment.razorpayPaymentId = entity.id || payment.razorpayPaymentId;
       await finalizeCapturedPayment(payment, entity.method || 'razorpay');

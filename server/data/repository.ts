@@ -1,13 +1,81 @@
 import fs from 'fs';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
+import { isMongoConnected } from '../config/db';
+import { AdminClaimLockModel, AppStateModel } from '../models/mongooseSchemas';
 import { createInitialSeedStore } from './seedData';
-import { AuditLogRecord, DatabaseStore, NotificationRecord, UserRole } from '../types';
+import { AuditLogRecord, DatabaseStore, NotificationRecord, UserRecord, UserRole } from '../types';
 
 const DATA_DIR = path.resolve(process.cwd(), 'server', 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
+const MONGO_STATE_KEY = 'primary';
 
 let memoryStore: DatabaseStore | null = null;
+let mongoWriteQueue: Promise<void> = Promise.resolve();
+
+function scheduleMongoPersist(snapshot: DatabaseStore): void {
+  const cloned = JSON.parse(JSON.stringify(snapshot)) as DatabaseStore;
+  mongoWriteQueue = mongoWriteQueue
+    .then(async () => {
+      if (!isMongoConnected()) return;
+      await AppStateModel.updateOne(
+        { key: MONGO_STATE_KEY },
+        { $set: { payload: cloned, updatedAt: new Date() } },
+        { upsert: true }
+      );
+    })
+    .catch((err) => {
+      console.error('[DB] Failed to persist application state to MongoDB:', (err as Error).message);
+    });
+}
+
+export async function hydrateStoreFromMongo(): Promise<DatabaseStore> {
+  if (!isMongoConnected()) {
+    return ensureStoreLoaded();
+  }
+  const existing = (await AppStateModel.findOne({ key: MONGO_STATE_KEY }).lean()) as
+    | { payload?: DatabaseStore }
+    | null;
+
+  if (
+    existing?.payload &&
+    Array.isArray(existing.payload.services) &&
+    Array.isArray(existing.payload.users) &&
+    existing.payload.siteContent
+  ) {
+    memoryStore = existing.payload;
+    console.log('[DB] Hydrated application data from MongoDB.');
+    return memoryStore;
+  }
+
+  memoryStore = createInitialSeedStore();
+  await AppStateModel.updateOne(
+    { key: MONGO_STATE_KEY },
+    { $set: { payload: memoryStore, updatedAt: new Date() } },
+    { upsert: true }
+  );
+  console.log('[DB] Seeded initial application data into MongoDB.');
+  return memoryStore;
+}
+
+export async function claimAdminAtomicallyInMongo(admin: UserRecord): Promise<boolean> {
+  if (!isMongoConnected()) return true;
+  try {
+    await AdminClaimLockModel.create({
+      _id: 'primary_admin',
+      claimedByUserId: admin.id,
+      claimedByEmail: admin.email,
+      claimedAt: new Date(),
+    });
+    return true;
+  } catch (err) {
+    const code = (err as { code?: number }).code;
+    if (code === 11000) {
+      return false;
+    }
+    throw err;
+  }
+}
 
 function ensureStoreLoaded(): DatabaseStore {
   if (memoryStore) return memoryStore;
@@ -34,6 +102,10 @@ function ensureStoreLoaded(): DatabaseStore {
 
 export function persistStore(): void {
   if (!memoryStore) return;
+  if (isMongoConnected()) {
+    scheduleMongoPersist(memoryStore);
+    return;
+  }
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }

@@ -11,9 +11,13 @@ Full-stack construction, renovation, and architectural interior design web platf
 
 ## Environment Variables
 Copy `.env.example` to `.env` (or configure in AI Studio Secrets):
-- `MONGODB_URI` — MongoDB Atlas connection string. When unset, the server persists to `server/data/store.json` so preview stays fully interactive.
-- `ADMIN_EMAIL` / `ADMIN_PASSWORD` — Optional server-side administrator override. When unset, use the one-time **Claim the Administrator Account** link on `/login`.
+- `MONGODB_URI` — MongoDB Atlas connection string (required in production; falls back to `server/data/store.json` only in local preview/dev).
+- `JWT_SECRET` / `OTP_PEPPER` — Strong random secrets (required in production so restarts never invalidate sessions or OTP hashes).
+- `ADMIN_EMAIL` / `ADMIN_PASSWORD` — Optional server-side administrator override. When unset, use the one-time **Claim the Administrator Account** link on `/admin/login`.
+- `ADMIN_SETUP_TOKEN` — One-time secret token protecting `POST /api/auth/claim-admin` (required in production).
 - `ADMIN_PHONE` / `ADMIN_PHONES` — Optional authorized Indian mobile number(s) (comma-separated) permitted to sign in via the restricted Admin Mobile OTP login (`/admin/login`).
+- `CORS_ALLOWED_ORIGINS` — Comma-separated extra allowed origins (e.g. `https://username.github.io`) when the frontend is hosted separately from the API.
+- `VITE_API_BASE_URL` — Optional backend API base URL for decoupled static frontend hosting (defaults to `/api`).
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` — Required for live/test Razorpay order capture and webhook verification.
 - `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` — Required for live SMS OTP delivery.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` — Required for Nodemailer email dispatch.

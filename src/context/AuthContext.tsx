@@ -7,6 +7,8 @@ interface AuthContextValue {
   loading: boolean;
   siteContent: SiteContent | null;
   systemStatus: SystemStatus | null;
+  apiError: string | null;
+  statusLoaded: boolean;
   refreshSession: () => Promise<void>;
   refreshContent: () => Promise<void>;
   applyAuthResponse: (user: User, token: string) => void;
@@ -20,18 +22,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [siteContent, setSiteContent] = useState<SiteContent | null>(null);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [statusLoaded, setStatusLoaded] = useState(false);
 
   const refreshContent = useCallback(async () => {
-    try {
-      const [contentRes, statusRes] = await Promise.all([
-        api.get('/public/content'),
-        api.get('/auth/status'),
-      ]);
-      setSiteContent(contentRes.data.content);
-      setSystemStatus(statusRes.data);
-    } catch {
-      // Keep UI resilient during initial boot
+    const [contentResult, statusResult] = await Promise.allSettled([
+      api.get('/public/content'),
+      api.get('/auth/status'),
+    ]);
+
+    if (contentResult.status === 'fulfilled') {
+      setSiteContent(contentResult.value.data.content);
     }
+
+    if (statusResult.status === 'fulfilled') {
+      setSystemStatus(statusResult.value.data);
+      setApiError(null);
+    } else {
+      setSystemStatus(null);
+      setApiError(
+        'Cannot reach the backend API server. If this site is hosted on static GitHub Pages, configure VITE_API_BASE_URL to point to your deployed Express backend.'
+      );
+    }
+    setStatusLoaded(true);
   }, []);
 
   const refreshSession = useCallback(async () => {
@@ -71,7 +84,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, siteContent, systemStatus, refreshSession, refreshContent, applyAuthResponse, logout }}
+      value={{
+        user,
+        loading,
+        siteContent,
+        systemStatus,
+        apiError,
+        statusLoaded,
+        refreshSession,
+        refreshContent,
+        applyAuthResponse,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>

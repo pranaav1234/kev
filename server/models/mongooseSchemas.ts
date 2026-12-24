@@ -288,6 +288,27 @@ const AuditLogSchema = new Schema(
   { timestamps: true }
 );
 
+// 13. Application State Snapshot Model (full MongoDB persistence for all business collections)
+const AppStateSchema = new Schema(
+  {
+    key: { type: String, required: true, unique: true, index: true },
+    payload: { type: Schema.Types.Mixed, required: true },
+    updatedAt: { type: Date, default: Date.now },
+  },
+  { timestamps: true }
+);
+
+// 14. Atomic First-Run Admin Claim Lock (unique _id prevents cross-instance race conditions)
+const AdminClaimLockSchema = new Schema(
+  {
+    _id: { type: String, required: true },
+    claimedByUserId: { type: String, required: true },
+    claimedByEmail: { type: String, required: true },
+    claimedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 export const UserModel = mongoose.models.User || mongoose.model('User', UserSchema);
 export const AuthChallengeModel = mongoose.models.AuthChallenge || mongoose.model('AuthChallenge', AuthChallengeSchema);
 export const ServiceModel = mongoose.models.Service || mongoose.model('Service', ServiceSchema);
@@ -300,3 +321,5 @@ export const InvoiceModel = mongoose.models.Invoice || mongoose.model('Invoice',
 export const ReviewModel = mongoose.models.Review || mongoose.model('Review', ReviewSchema);
 export const NotificationModel = mongoose.models.Notification || mongoose.model('Notification', NotificationSchema);
 export const AuditLogModel = mongoose.models.AuditLog || mongoose.model('AuditLog', AuditLogSchema);
+export const AppStateModel = mongoose.models.AppState || mongoose.model('AppState', AppStateSchema);
+export const AdminClaimLockModel = mongoose.models.AdminClaimLock || mongoose.model('AdminClaimLock', AdminClaimLockSchema);

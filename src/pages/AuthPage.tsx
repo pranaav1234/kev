@@ -21,7 +21,7 @@ export function AuthPage({
   defaultMode?: AuthMode;
   adminOnly?: boolean;
 }) {
-  const { applyAuthResponse, systemStatus, refreshContent, siteContent } = useAuth();
+  const { applyAuthResponse, systemStatus, apiError, statusLoaded, refreshContent, siteContent } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const safeNext = resolveSafeNext(searchParams.get('next'));
@@ -78,6 +78,7 @@ export function AuthPage({
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPhone, setAdminPhone] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [adminSetupToken, setAdminSetupToken] = useState('');
 
   const handlePostAuthRedirect = (role: string) => {
     if (safeNext) {
@@ -191,9 +192,15 @@ export function AuthPage({
     setBusy(true);
     try {
       const res = await api.post('/auth/forgot-password', { email: forgotEmail });
+      if (res.data?.emailSent === false) {
+        setResetRequested(false);
+        setNotice({ type: 'err', text: res.data.error || 'Password reset email delivery is unavailable.' });
+        return;
+      }
       setResetRequested(true);
       setNotice({ type: 'ok', text: res.data.message });
     } catch (err) {
+      setResetRequested(false);
       setNotice({ type: 'err', text: extractErrorMessage(err) });
     } finally {
       setBusy(false);
@@ -229,6 +236,7 @@ export function AuthPage({
         email: adminEmail,
         phone: adminPhone,
         password: adminPassword,
+        ...(adminSetupToken.trim() ? { setupToken: adminSetupToken.trim() } : {}),
       });
       applyAuthResponse(res.data.user, res.data.token);
       await refreshContent();
@@ -353,6 +361,19 @@ export function AuthPage({
         )}
 
       <div className="mt-6 rounded-lg border border-[#E4DFD8] bg-[#FFFFFF] p-8">
+        {apiError && (
+          <div className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
+            <p className="font-semibold">Backend Connection Unavailable</p>
+            <p className="mt-1">{apiError}</p>
+            <button
+              type="button"
+              onClick={() => refreshContent()}
+              className="mt-2 font-semibold underline hover:text-[#B85C38]"
+            >
+              Retry Connection
+            </button>
+          </div>
+        )}
         {notice && (
           <div
             className={`mb-5 rounded-md border p-3 text-sm ${
@@ -705,10 +726,20 @@ export function AuthPage({
               onChange={(e) => setAdminPassword(e.target.value)}
               className="w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm"
             />
+            {systemStatus?.setupTokenRequired && (
+              <input
+                required
+                type="password"
+                placeholder="One-time Admin Setup Token (ADMIN_SETUP_TOKEN)"
+                value={adminSetupToken}
+                onChange={(e) => setAdminSetupToken(e.target.value)}
+                className="w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm font-mono"
+              />
+            )}
             <button
               type="submit"
-              disabled={busy}
-              className="flex w-full items-center justify-center gap-2 rounded-md bg-[#B85C38] py-3 text-sm font-medium text-white"
+              disabled={busy || !systemStatus}
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-[#B85C38] py-3 text-sm font-medium text-white disabled:opacity-50"
             >
               <ShieldCheck className="h-4 w-4" />
               Complete Admin Setup
@@ -717,7 +748,7 @@ export function AuthPage({
         )}
       </div>
 
-      {/* First-run Admin Setup Link (only displayed before an admin is claimed) */}
+      {/* First-run Admin Setup entry (also shown with connection warning when status cannot be reached) */}
       {systemStatus && !systemStatus.adminConfigured && mode !== 'claim_admin' && (
         <div className="mt-6 rounded-lg border border-[#E4DFD8] bg-[#FFFFFF] p-4 text-center">
           <p className="text-xs text-[#5A544C]">Setting up this platform for the first time?</p>
@@ -731,6 +762,14 @@ export function AuthPage({
           >
             Claim the Administrator Account
           </button>
+        </div>
+      )}
+      {statusLoaded && !systemStatus && (
+        <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-center">
+          <p className="text-xs font-semibold text-amber-950">Administrator Setup Status Unavailable</p>
+          <p className="mt-1 text-xs leading-relaxed text-amber-900">
+            First-run admin setup cannot be verified or completed until the backend API server is connected and responds.
+          </p>
         </div>
       )}
       </div>
