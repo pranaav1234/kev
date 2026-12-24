@@ -4,7 +4,8 @@ import { motion } from 'framer-motion';
 import { ArrowRight, ChevronDown, ShieldCheck } from 'lucide-react';
 import { ArchImage } from '../components/ArchImage';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../services/api';
+import { STATIC_PROJECTS, STATIC_REVIEWS, STATIC_SERVICES } from '../data/staticCatalog';
+import { fetchPublicProjects, fetchPublicReviews, fetchPublicServices } from '../services/firestoreData';
 import { Project, Review, Service } from '../types';
 import { formatSqFt } from '../utils/format';
 
@@ -58,23 +59,21 @@ const WHY_US = [
 
 export function HomePage() {
   const { siteContent } = useAuth();
-  const [services, setServices] = useState<Service[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [services, setServices] = useState<Service[]>(() =>
+    STATIC_SERVICES.filter((s) => s.featured).slice(0, 5)
+  );
+  const [projects, setProjects] = useState<Project[]>(() => STATIC_PROJECTS.slice(0, 3));
+  const [reviews, setReviews] = useState<Review[]>(() => STATIC_REVIEWS);
   const [openFaq, setOpenFaq] = useState<string | null>('faq-01');
 
   useEffect(() => {
-    Promise.all([
-      api.get('/public/services'),
-      api.get('/public/projects?limit=6'),
-      api.get('/public/reviews'),
-    ])
-      .then(([srvRes, prjRes, revRes]) => {
-        setServices((srvRes.data.services as Service[]).filter((s) => s.featured).slice(0, 5));
-        setProjects((prjRes.data.projects as Project[]).slice(0, 3));
-        setReviews(revRes.data.reviews as Review[]);
-      })
-      .catch(() => {});
+    Promise.all([fetchPublicServices(), fetchPublicProjects(), fetchPublicReviews()]).then(
+      ([srvList, prjList, revList]) => {
+        setServices(srvList.filter((s) => s.featured && s.active !== false).slice(0, 5));
+        setProjects(prjList.slice(0, 3));
+        setReviews(revList);
+      }
+    );
   }, []);
 
   const stats = siteContent?.stats || [

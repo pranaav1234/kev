@@ -10,6 +10,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const companyName = siteContent?.companyName || 'Kaveri Buildcraft';
+  const adminHref = user?.role === 'admin' || user?.role === 'staff' ? '/admin' : '/admin/login';
+
   const isActive = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
 
@@ -19,6 +21,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { to: '/projects', label: 'Projects' },
     { to: '/about', label: 'About' },
     { to: '/contact', label: 'Contact' },
+    { to: adminHref, label: 'Admin' },
   ];
 
   const waUrl = buildWhatsappUrl(
@@ -34,9 +37,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F5F2] text-[#1C1B19]">
-      {/* Top Bar Contract: strictly 3 zones separated by gap-8 */}
+      {/* Top Bar Contract: strictly 3 zones separated cleanly */}
       <header className="sticky top-0 z-40 border-b border-[#E4DFD8] bg-[#F7F5F2]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-[72px] max-w-[1320px] items-center justify-between gap-8 px-6 lg:px-10">
+        <div className="mx-auto flex h-[72px] max-w-[1320px] items-center justify-between gap-6 px-6 lg:px-10">
           {/* Zone 1: Single-line Brand wordmark */}
           <Link
             to="/"
@@ -46,14 +49,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {companyName}
           </Link>
 
-          {/* Zone 2: 5 concise single-line nav links */}
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-[#5A544C]" aria-label="Primary navigation">
+          {/* Zone 2: Clean single-line nav links including separate Home and Admin */}
+          <nav
+            className="hidden md:flex items-center gap-6 lg:gap-7 text-sm font-medium text-[#5A544C]"
+            aria-label="Primary navigation"
+          >
             {navLinks.map((link) => (
               <Link
-                key={link.to + link.label}
+                key={link.label}
                 to={link.to}
                 className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#1C1B19] ${
-                  isActive(link.to) ? 'text-[#1C1B19] underline underline-offset-8 decoration-[#B85C38]' : ''
+                  (link.label === 'Admin' ? location.pathname.startsWith('/admin') : isActive(link.to))
+                    ? 'text-[#1C1B19] underline underline-offset-8 decoration-[#B85C38]'
+                    : ''
                 }`}
               >
                 {link.label}
@@ -132,6 +140,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <div>
               <h3 className="text-sm font-semibold text-white">Company</h3>
               <ul className="mt-4 space-y-2.5 text-sm text-[#B8B1A6]">
+                <li><Link to="/" className="hover:text-white">Home</Link></li>
                 <li><Link to="/about" className="hover:text-white">About Us</Link></li>
                 <li><Link to="/services" className="hover:text-white">Services</Link></li>
                 <li><Link to="/projects" className="hover:text-white">Project Gallery</Link></li>
@@ -156,8 +165,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <p>© {new Date().getFullYear()} {companyName}. All rights reserved.</p>
             <div className="flex items-center gap-6">
               <Link to="/quote" className="hover:text-white">Book Site Visit</Link>
-              <Link to={user?.role === 'admin' || user?.role === 'staff' ? '/admin' : '/admin/login'} className="hover:text-white">
-                Staff Admin
+              <Link to={adminHref} className="hover:text-white">
+                Admin Login
               </Link>
             </div>
           </div>

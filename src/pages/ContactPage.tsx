@@ -3,7 +3,8 @@ import { useForm } from 'react-hook-form';
 import { Clock, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { DEFAULT_CHENNAI_COORDS, SiteLocationMap } from '../components/SiteLocationMap';
 import { useAuth } from '../context/AuthContext';
-import { api, extractErrorMessage } from '../services/api';
+import { isQuotaExceededError } from '../services/firebase';
+import { createContactMessageInFirestore } from '../services/firestoreData';
 import { buildWhatsappUrl } from '../utils/format';
 
 interface ContactFormValues {
@@ -21,24 +22,41 @@ export function ContactPage() {
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { isSubmitting, errors },
   } = useForm<ContactFormValues>();
+
+  const watched = watch();
+  const waMessage = [
+    `Hello ${siteContent?.companyName || 'Kaveri Buildcraft'}, I would like to schedule a site consultation.`,
+    watched.name ? `Name: ${watched.name}` : '',
+    watched.phone ? `Phone: ${watched.phone}` : '',
+    watched.subject ? `Subject: ${watched.subject}` : '',
+    watched.message ? `Message: ${watched.message}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const onSubmit = async (data: ContactFormValues) => {
     setStatus(null);
     try {
-      const res = await api.post('/public/contact', data);
-      setStatus({ type: 'ok', text: res.data.message });
+      await createContactMessageInFirestore(data);
+      setStatus({
+        type: 'ok',
+        text: 'Thank you! Your message has been sent privately to our engineering desk. We will respond shortly.',
+      });
       reset();
     } catch (err) {
-      setStatus({ type: 'err', text: extractErrorMessage(err) });
+      setStatus({
+        type: 'err',
+        text: isQuotaExceededError(err)
+          ? 'Daily message limit reached. Please use WhatsApp below to message our team immediately.'
+          : 'Could not send your message right now. Please check your details and connection, or message us on WhatsApp.',
+      });
     }
   };
 
-  const waUrl = buildWhatsappUrl(
-    siteContent?.whatsappNumber || '918825898977',
-    'Hello Kaveri Buildcraft, I would like to schedule a site consultation.'
-  );
+  const waUrl = buildWhatsappUrl(siteContent?.whatsappNumber || '918825898977', waMessage);
 
   return (
     <div className="mx-auto max-w-[1320px] px-6 py-16 lg:px-10">
@@ -111,7 +129,7 @@ export function ContactPage() {
               <div>
                 <label className="block text-xs font-medium text-[#1C1B19]">Full Name</label>
                 <input
-                  {...register('name', { required: true })}
+                  {...register('name', { required: true, minLength: 2 })}
                   className="mt-1.5 w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
                   placeholder="Your name"
                 />
@@ -120,11 +138,11 @@ export function ContactPage() {
               <div>
                 <label className="block text-xs font-medium text-[#1C1B19]">Mobile Number</label>
                 <input
-                  {...register('phone', { required: true })}
+                  {...register('phone', { required: true, minLength: 7 })}
                   className="mt-1.5 w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
                   placeholder="10-digit mobile number"
                 />
-                {errors.phone && <p className="mt-1 text-xs text-red-700">Phone is required.</p>}
+                {errors.phone && <p className="mt-1 text-xs text-red-700">Valid phone number is required.</p>}
               </div>
             </div>
 
@@ -137,14 +155,16 @@ export function ContactPage() {
                   className="mt-1.5 w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
                   placeholder="you@example.com"
                 />
+                {errors.email && <p className="mt-1 text-xs text-red-700">Valid email is required.</p>}
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#1C1B19]">Subject</label>
                 <input
-                  {...register('subject', { required: true })}
+                  {...register('subject', { required: true, minLength: 2 })}
                   className="mt-1.5 w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
                   placeholder="Site visit / Renovation enquiry"
                 />
+                {errors.subject && <p className="mt-1 text-xs text-red-700">Subject is required.</p>}
               </div>
             </div>
 
@@ -156,6 +176,9 @@ export function ContactPage() {
                 className="mt-1.5 w-full rounded-md border border-[#D4CEC4] px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
                 placeholder="Tell us about your location, property type, and timeline..."
               />
+              {errors.message && (
+                <p className="mt-1 text-xs text-red-700">Please enter at least 10 characters.</p>
+              )}
             </div>
 
             {status && (

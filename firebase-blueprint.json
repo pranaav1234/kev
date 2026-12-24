@@ -1,0 +1,268 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator allowlist entry keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "staff"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "createdAt"]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Construction, renovation, interior, or maintenance service offered by Kaveri Buildcraft.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "category": { "type": "string", "enum": ["Construction", "Renovation", "Interiors", "Maintenance & Repair"] },
+        "shortDescription": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 3000 },
+        "features": { "type": "array", "description": "Up to 20 feature bullet strings" },
+        "processSteps": { "type": "array", "description": "Up to 15 process step strings" },
+        "image": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "displayOrder": { "type": "number" }
+      },
+      "required": ["id", "title", "slug", "category", "shortDescription", "description", "features", "processSteps", "image", "active", "featured", "displayOrder"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Completed or ongoing architectural construction project portfolio entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "category": { "type": "string", "enum": ["Residential", "Commercial", "Renovation", "Interior"] },
+        "status": { "type": "string", "enum": ["Completed", "Ongoing"] },
+        "location": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "areaSqFt": { "type": "number" },
+        "durationMonths": { "type": "number" },
+        "completionYear": { "type": "string", "maxLength": 10 },
+        "clientType": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "scopeHighlights": { "type": "array", "description": "Up to 20 highlight strings" },
+        "images": { "type": "array", "description": "Up to 10 image URLs/paths" },
+        "featured": { "type": "boolean" }
+      },
+      "required": ["id", "title", "slug", "category", "status", "location", "areaSqFt", "durationMonths", "completionYear", "clientType", "summary", "description", "scopeHighlights", "images", "featured"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified homeowner or commercial client testimonial.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "roleOrLocality": { "type": "string", "maxLength": 140 },
+        "projectType": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "number" },
+        "quote": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "outcome": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "customerName", "roleOrLocality", "projectType", "rating", "quote", "outcome"]
+    },
+    "SiteContent": {
+      "title": "SiteContent",
+      "description": "Global editable public website configuration and contact details stored at siteContent/main.",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 240 },
+        "heroHeadline": { "type": "string", "maxLength": 240 },
+        "heroSubheadline": { "type": "string", "maxLength": 600 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsappNumber": { "type": "string", "maxLength": 25 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 400 },
+        "officeHours": { "type": "string", "maxLength": 140 },
+        "gstNumber": { "type": "string", "maxLength": 40 },
+        "mapEmbedUrl": { "type": "string", "maxLength": 600 },
+        "stats": { "type": "array", "description": "Up to 8 KPI highlight objects" },
+        "faqs": { "type": "array", "description": "Up to 20 FAQ objects" },
+        "team": { "type": "array", "description": "Up to 15 team member objects" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyName", "phone", "whatsappNumber", "email", "address"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Customer site-visit booking and quotation request submitted without login; readable strictly by administrators.",
+      "type": "object",
+      "properties": {
+        "enquiryNumber": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^KB-ENQ-[A-Z0-9\\-]+$" },
+        "serviceCategory": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "selectedServiceTitle": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "propertyDetails": { "type": "object" },
+        "requirements": { "type": "object" },
+        "customerDetails": { "type": "object" },
+        "status": { "type": "string", "enum": ["New", "Contacted", "Site Visit Scheduled", "Quoted", "Converted", "Closed"] },
+        "assignedStaff": { "type": "string", "maxLength": 120 },
+        "internalNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enquiryNumber", "serviceCategory", "selectedServiceTitle", "propertyDetails", "requirements", "customerDetails", "status", "assignedStaff", "internalNotes", "createdAt", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact desk inquiry; readable strictly by administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["New", "Read", "Replied", "Closed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "phone", "subject", "message", "status", "createdAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Admin-issued itemized construction quotation linked to an enquiry.",
+      "type": "object",
+      "properties": {
+        "quotationNumber": { "type": "string", "minLength": 4, "maxLength": 50 },
+        "version": { "type": "number" },
+        "enquiryId": { "type": "string", "maxLength": 128 },
+        "enquiryNumber": { "type": "string", "maxLength": 50 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "serviceTitle": { "type": "string", "maxLength": 160 },
+        "scopeOfWork": { "type": "string", "maxLength": 3000 },
+        "lineItems": { "type": "array", "description": "Up to 50 line items" },
+        "labourCharges": { "type": "number" },
+        "materialCharges": { "type": "number" },
+        "designCharges": { "type": "number" },
+        "additionalCharges": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "taxPercent": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "projectDurationWeeks": { "type": "number" },
+        "validityDate": { "type": "string", "maxLength": 40 },
+        "termsAndConditions": { "type": "string", "maxLength": 3000 },
+        "paymentSchedule": { "type": "array", "description": "Up to 15 milestones" },
+        "status": { "type": "string", "enum": ["Draft", "Sent", "Accepted", "Rejected", "Modification Requested", "Superseded"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quotationNumber", "version", "enquiryId", "enquiryNumber", "customerName", "serviceTitle", "lineItems", "totalAmount", "status", "createdAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Confirmed project execution record with milestones and site progress updates.",
+      "type": "object",
+      "properties": {
+        "bookingNumber": { "type": "string", "minLength": 4, "maxLength": 50 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "quotationId": { "type": "string", "maxLength": 128 },
+        "quotationNumber": { "type": "string", "maxLength": 50 },
+        "serviceTitle": { "type": "string", "maxLength": 160 },
+        "projectAddress": { "type": "string", "maxLength": 500 },
+        "projectStatus": { "type": "string", "enum": ["Booking Confirmed", "Work In Progress", "Completed", "Cancelled"] },
+        "projectManager": { "type": "string", "maxLength": 140 },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "paymentSchedule": { "type": "array", "description": "Up to 15 milestones" },
+        "progressUpdates": { "type": "array", "description": "Up to 40 progress updates" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingNumber", "customerName", "quotationId", "serviceTitle", "projectStatus", "totalAmount", "paidAmount", "createdAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Admin-recorded milestone payment entry.",
+      "type": "object",
+      "properties": {
+        "paymentReference": { "type": "string", "maxLength": 80 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "bookingNumber": { "type": "string", "maxLength": 50 },
+        "milestoneStage": { "type": "string", "maxLength": 160 },
+        "amountInr": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "status": { "type": "string", "maxLength": 40 },
+        "mode": { "type": "string", "maxLength": 60 },
+        "refundStatus": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentReference", "customerName", "bookingId", "bookingNumber", "milestoneStage", "amountInr", "currency", "status", "mode", "refundStatus", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only administrator action audit trail.",
+      "type": "object",
+      "properties": {
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 80 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorEmail", "action", "entityType", "entityId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin/staff users allowed to access the private console."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Public construction and renovation service catalog."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Public portfolio of completed and ongoing projects."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Public client testimonials."
+    },
+    "/siteContent/{docId}": {
+      "schema": { "$ref": "#/entities/SiteContent" },
+      "description": "Editable website configuration (main doc)."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Public create-only customer booking requests; admin read/manage only."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Public create-only contact form inquiries; admin read/manage only."
+    },
+    "/quotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Admin-managed itemized quotations."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Admin-managed confirmed projects and milestones."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Admin-recorded milestone payments."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only admin audit log."
+    }
+  }
+}

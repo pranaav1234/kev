@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Check } from 'lucide-react';
 import { ArchImage } from '../components/ArchImage';
-import { api } from '../services/api';
+import { fetchPublicProjects } from '../services/firestoreData';
 import { Project } from '../types';
 import { formatSqFt } from '../utils/format';
 
@@ -14,12 +14,19 @@ export function ProjectDetailPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
-    api
-      .get(`/public/projects/${slug}`)
-      .then((res) => setProject(res.data.project as Project))
-      .catch(() => setProject(null))
-      .finally(() => setLoading(false));
+    fetchPublicProjects()
+      .then((list) => {
+        if (!active) return;
+        setProject(list.find((p) => p.slug === slug) || null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [slug]);
 
   if (loading) {

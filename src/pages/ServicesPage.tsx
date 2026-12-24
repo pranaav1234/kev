@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, Search, X } from 'lucide-react';
 import { ArchImage } from '../components/ArchImage';
-import { api } from '../services/api';
+import { fetchPublicServices } from '../services/firestoreData';
 import { Service } from '../types';
 
 const CATEGORIES = ['All', 'Construction', 'Renovation', 'Interiors', 'Maintenance & Repair'] as const;
@@ -16,18 +16,23 @@ export function ServicesPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api
-      .get('/public/services')
-      .then((res) => {
-        const list = res.data.services as Service[];
-        setServices(list);
+    let active = true;
+    fetchPublicServices()
+      .then((list) => {
+        if (!active) return;
+        setServices(list.filter((s) => s.active !== false));
         const preselected = searchParams.get('selected');
         if (preselected) {
           const found = list.find((s) => s.slug === preselected);
           if (found) setActiveService(found);
         }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [searchParams]);
 
   const filtered = useMemo(() => {

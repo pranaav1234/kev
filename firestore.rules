@@ -1,0 +1,382 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Helper Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'pranaavsn2006@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNonNegNumber(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    function isValidEmail(val) {
+      return isValidString(val, 5, 160) && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'name', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'name', 'role', 'createdAt'])
+        && isValidEmail(data.email)
+        && isValidString(data.name, 1, 120)
+        && data.role in ['admin', 'staff']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll(['id', 'title', 'slug', 'category', 'shortDescription', 'description', 'features', 'processSteps', 'image', 'active', 'featured', 'displayOrder'])
+        && data.keys().hasOnly(['id', 'title', 'slug', 'category', 'shortDescription', 'description', 'features', 'processSteps', 'image', 'active', 'featured', 'displayOrder'])
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 140)
+        && isValidString(data.slug, 2, 140)
+        && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.category in ['Construction', 'Renovation', 'Interiors', 'Maintenance & Repair']
+        && isValidString(data.shortDescription, 5, 400)
+        && isValidString(data.description, 5, 3000)
+        && data.features is list && data.features.size() <= 20 && (data.features.size() == 0 || data.features[0] is string)
+        && data.processSteps is list && data.processSteps.size() <= 15 && (data.processSteps.size() == 0 || data.processSteps[0] is string)
+        && isValidString(data.image, 0, 500)
+        && data.active is bool
+        && data.featured is bool
+        && isValidNonNegNumber(data.displayOrder, 10000);
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['id', 'title', 'slug', 'category', 'status', 'location', 'areaSqFt', 'durationMonths', 'completionYear', 'clientType', 'summary', 'description', 'scopeHighlights', 'images', 'featured'])
+        && data.keys().hasOnly(['id', 'title', 'slug', 'category', 'status', 'location', 'areaSqFt', 'durationMonths', 'completionYear', 'clientType', 'summary', 'description', 'scopeHighlights', 'images', 'beforeImage', 'afterImage', 'featured'])
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 140)
+        && isValidString(data.slug, 2, 140)
+        && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.category in ['Residential', 'Commercial', 'Renovation', 'Interior']
+        && data.status in ['Completed', 'Ongoing']
+        && isValidString(data.location, 2, 140)
+        && isValidNonNegNumber(data.areaSqFt, 10000000)
+        && isValidNonNegNumber(data.durationMonths, 240)
+        && isValidString(data.completionYear, 0, 10)
+        && isValidString(data.clientType, 0, 100)
+        && isValidString(data.summary, 0, 600)
+        && isValidString(data.description, 0, 3000)
+        && data.scopeHighlights is list && data.scopeHighlights.size() <= 20 && (data.scopeHighlights.size() == 0 || data.scopeHighlights[0] is string)
+        && data.images is list && data.images.size() <= 10 && (data.images.size() == 0 || data.images[0] is string)
+        && (!('beforeImage' in data) || isValidString(data.beforeImage, 0, 500))
+        && (!('afterImage' in data) || isValidString(data.afterImage, 0, 500))
+        && data.featured is bool;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['id', 'customerName', 'roleOrLocality', 'projectType', 'rating', 'quote', 'outcome'])
+        && data.keys().hasOnly(['id', 'customerName', 'roleOrLocality', 'projectType', 'rating', 'quote', 'outcome'])
+        && isValidId(data.id)
+        && isValidString(data.customerName, 2, 120)
+        && isValidString(data.roleOrLocality, 0, 140)
+        && isValidString(data.projectType, 0, 120)
+        && isValidNonNegNumber(data.rating, 5)
+        && isValidString(data.quote, 5, 1200)
+        && isValidString(data.outcome, 0, 300);
+    }
+
+    function isValidSiteContent(data) {
+      return data.keys().hasAll(['companyName', 'phone', 'whatsappNumber', 'email', 'address'])
+        && data.keys().hasOnly(['companyName', 'tagline', 'heroHeadline', 'heroSubheadline', 'phone', 'whatsappNumber', 'email', 'address', 'officeHours', 'gstNumber', 'mapEmbedUrl', 'stats', 'faqs', 'team', 'updatedAt'])
+        && isValidString(data.companyName, 2, 120)
+        && (!('tagline' in data) || isValidString(data.tagline, 0, 240))
+        && (!('heroHeadline' in data) || isValidString(data.heroHeadline, 0, 240))
+        && (!('heroSubheadline' in data) || isValidString(data.heroSubheadline, 0, 600))
+        && isValidString(data.phone, 5, 40)
+        && isValidString(data.whatsappNumber, 7, 25)
+        && isValidEmail(data.email)
+        && isValidString(data.address, 2, 400)
+        && (!('officeHours' in data) || isValidString(data.officeHours, 0, 140))
+        && (!('gstNumber' in data) || isValidString(data.gstNumber, 0, 40))
+        && (!('mapEmbedUrl' in data) || isValidString(data.mapEmbedUrl, 0, 600))
+        && (!('stats' in data) || (data.stats is list && data.stats.size() <= 8))
+        && (!('faqs' in data) || (data.faqs is list && data.faqs.size() <= 20))
+        && (!('team' in data) || (data.team is list && data.team.size() <= 15))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidEnquiryPayload(data) {
+      return data.keys().hasAll(['enquiryNumber', 'serviceCategory', 'selectedServiceTitle', 'propertyDetails', 'requirements', 'customerDetails', 'status', 'assignedStaff', 'internalNotes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['enquiryNumber', 'serviceCategory', 'selectedServiceTitle', 'propertyDetails', 'requirements', 'customerDetails', 'status', 'assignedStaff', 'internalNotes', 'createdAt', 'updatedAt'])
+        && isValidString(data.enquiryNumber, 6, 40)
+        && data.enquiryNumber.matches('^KB-ENQ-[A-Z0-9\\-]+$')
+        && isValidString(data.serviceCategory, 2, 80)
+        && isValidString(data.selectedServiceTitle, 2, 160)
+        && data.propertyDetails is map
+        && data.propertyDetails.keys().hasAll(['propertyType', 'location', 'plotAreaSqFt', 'builtUpAreaSqFt', 'floors', 'buildingCondition'])
+        && data.propertyDetails.keys().hasOnly(['propertyType', 'location', 'plotAreaSqFt', 'builtUpAreaSqFt', 'floors', 'buildingCondition', 'siteCoordinates'])
+        && isValidString(data.propertyDetails.propertyType, 2, 100)
+        && isValidString(data.propertyDetails.location, 2, 200)
+        && isValidNonNegNumber(data.propertyDetails.plotAreaSqFt, 10000000)
+        && isValidNonNegNumber(data.propertyDetails.builtUpAreaSqFt, 10000000)
+        && isValidNonNegNumber(data.propertyDetails.floors, 100)
+        && data.propertyDetails.buildingCondition in ['New Plot', 'Existing Building']
+        && (!('siteCoordinates' in data.propertyDetails) || (
+          data.propertyDetails.siteCoordinates is map
+          && data.propertyDetails.siteCoordinates.keys().hasAll(['lat', 'lng'])
+          && data.propertyDetails.siteCoordinates.keys().hasOnly(['lat', 'lng'])
+          && (data.propertyDetails.siteCoordinates.lat is int || data.propertyDetails.siteCoordinates.lat is float)
+          && data.propertyDetails.siteCoordinates.lat >= -90 && data.propertyDetails.siteCoordinates.lat <= 90
+          && (data.propertyDetails.siteCoordinates.lng is int || data.propertyDetails.siteCoordinates.lng is float)
+          && data.propertyDetails.siteCoordinates.lng >= -180 && data.propertyDetails.siteCoordinates.lng <= 180
+        ))
+        && data.requirements is map
+        && data.requirements.keys().hasAll(['workDescription', 'materialPreference', 'timeline', 'budgetRange', 'additionalRequirements'])
+        && data.requirements.keys().hasOnly(['workDescription', 'materialPreference', 'timeline', 'budgetRange', 'additionalRequirements'])
+        && isValidString(data.requirements.workDescription, 10, 3000)
+        && data.requirements.materialPreference in ['Standard', 'Premium', 'Architectural Bespoke']
+        && isValidString(data.requirements.timeline, 1, 80)
+        && isValidString(data.requirements.budgetRange, 1, 80)
+        && isValidString(data.requirements.additionalRequirements, 0, 2000)
+        && data.customerDetails is map
+        && data.customerDetails.keys().hasAll(['name', 'email', 'phone', 'siteAddress'])
+        && data.customerDetails.keys().hasOnly(['name', 'email', 'phone', 'siteAddress'])
+        && isValidString(data.customerDetails.name, 2, 120)
+        && isValidEmail(data.customerDetails.email)
+        && isValidString(data.customerDetails.phone, 7, 25)
+        && isValidString(data.customerDetails.siteAddress, 5, 500)
+        && data.status in ['New', 'Contacted', 'Site Visit Scheduled', 'Quoted', 'Converted', 'Closed']
+        && isValidString(data.assignedStaff, 0, 120)
+        && isValidString(data.internalNotes, 0, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt'])
+        && isValidString(data.name, 2, 120)
+        && isValidEmail(data.email)
+        && isValidString(data.phone, 7, 25)
+        && isValidString(data.subject, 2, 180)
+        && isValidString(data.message, 10, 3000)
+        && data.status in ['New', 'Read', 'Replied', 'Closed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQuotation(data) {
+      return data.keys().hasAll(['quotationNumber', 'version', 'enquiryId', 'enquiryNumber', 'customerName', 'serviceTitle', 'lineItems', 'totalAmount', 'status', 'createdAt'])
+        && data.keys().hasOnly(['quotationNumber', 'version', 'enquiryId', 'enquiryNumber', 'customerId', 'customerName', 'customerEmail', 'customerPhone', 'serviceTitle', 'scopeOfWork', 'lineItems', 'labourCharges', 'materialCharges', 'designCharges', 'additionalCharges', 'subtotal', 'discountAmount', 'taxPercent', 'taxAmount', 'totalAmount', 'projectDurationWeeks', 'validityDate', 'termsAndConditions', 'paymentSchedule', 'status', 'customerFeedback', 'acceptedAt', 'createdAt', 'updatedAt'])
+        && isValidString(data.quotationNumber, 4, 50)
+        && isValidNonNegNumber(data.version, 1000)
+        && isValidString(data.enquiryId, 1, 128)
+        && isValidString(data.enquiryNumber, 1, 50)
+        && isValidString(data.customerName, 1, 140)
+        && (!('customerEmail' in data) || isValidString(data.customerEmail, 0, 160))
+        && (!('customerPhone' in data) || isValidString(data.customerPhone, 0, 30))
+        && isValidString(data.serviceTitle, 1, 160)
+        && (!('scopeOfWork' in data) || isValidString(data.scopeOfWork, 0, 3000))
+        && (!('validityDate' in data) || isValidString(data.validityDate, 0, 40))
+        && (!('termsAndConditions' in data) || isValidString(data.termsAndConditions, 0, 3000))
+        && (!('customerFeedback' in data) || isValidString(data.customerFeedback, 0, 1500))
+        && data.lineItems is list && data.lineItems.size() <= 50
+        && isValidNonNegNumber(data.totalAmount, 1000000000)
+        && data.status in ['Draft', 'Sent', 'Accepted', 'Rejected', 'Modification Requested', 'Superseded']
+        && data.createdAt is timestamp
+        && (!('paymentSchedule' in data) || (data.paymentSchedule is list && data.paymentSchedule.size() <= 15))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['bookingNumber', 'customerName', 'quotationId', 'serviceTitle', 'projectStatus', 'totalAmount', 'paidAmount', 'createdAt'])
+        && data.keys().hasOnly(['bookingNumber', 'customerId', 'customerName', 'customerEmail', 'customerPhone', 'quotationId', 'quotationNumber', 'serviceTitle', 'projectAddress', 'siteCoordinates', 'projectStatus', 'projectManager', 'totalAmount', 'paidAmount', 'paymentSchedule', 'progressUpdates', 'createdAt', 'updatedAt'])
+        && isValidString(data.bookingNumber, 4, 50)
+        && isValidString(data.customerName, 1, 140)
+        && (!('customerEmail' in data) || isValidString(data.customerEmail, 0, 160))
+        && (!('customerPhone' in data) || isValidString(data.customerPhone, 0, 30))
+        && isValidString(data.quotationId, 1, 128)
+        && (!('quotationNumber' in data) || isValidString(data.quotationNumber, 0, 50))
+        && isValidString(data.serviceTitle, 1, 160)
+        && (!('projectAddress' in data) || isValidString(data.projectAddress, 0, 500))
+        && (!('projectManager' in data) || isValidString(data.projectManager, 0, 140))
+        && data.projectStatus in ['Booking Confirmed', 'Work In Progress', 'Completed', 'Cancelled']
+        && isValidNonNegNumber(data.totalAmount, 1000000000)
+        && isValidNonNegNumber(data.paidAmount, 1000000000)
+        && (!('paymentSchedule' in data) || (data.paymentSchedule is list && data.paymentSchedule.size() <= 15))
+        && (!('progressUpdates' in data) || (data.progressUpdates is list && data.progressUpdates.size() <= 40))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['paymentReference', 'customerName', 'bookingId', 'bookingNumber', 'milestoneStage', 'amountInr', 'currency', 'status', 'mode', 'refundStatus', 'createdAt'])
+        && data.keys().hasOnly(['paymentReference', 'customerName', 'bookingId', 'bookingNumber', 'milestoneStage', 'razorpayOrderId', 'razorpayPaymentId', 'amountInr', 'currency', 'status', 'mode', 'refundStatus', 'createdAt'])
+        && isValidString(data.paymentReference, 1, 80)
+        && isValidString(data.customerName, 1, 140)
+        && isValidString(data.bookingId, 1, 128)
+        && isValidString(data.bookingNumber, 1, 50)
+        && isValidString(data.milestoneStage, 1, 160)
+        && isValidNonNegNumber(data.amountInr, 1000000000)
+        && data.currency == 'INR'
+        && isValidString(data.status, 1, 40)
+        && isValidString(data.mode, 1, 60)
+        && isValidString(data.refundStatus, 1, 40)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorEmail', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorEmail', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && isValidString(data.actorEmail, 1, 160)
+        && isValidString(data.action, 1, 80)
+        && isValidString(data.entityType, 1, 60)
+        && isValidString(data.entityId, 1, 128)
+        && isValidString(data.details, 0, 1000)
+        && data.createdAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Authorized Admin Allowlist
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && ((isSignedIn() && request.auth.uid == adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming());
+      allow update: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(adminUid) && isAdmin() && adminUid != request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Catalog (Public Read, Admin Write)
+    // -------------------------------------------------------------------------
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if true;
+      allow create: if isValidId(serviceId) && isAdmin() && isValidService(incoming());
+      allow update: if isValidId(serviceId) && isAdmin() && isValidService(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId);
+      allow list: if true;
+      allow create: if isValidId(projectId) && isAdmin() && isValidProject(incoming());
+      allow update: if isValidId(projectId) && isAdmin() && isValidProject(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(projectId) && isAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isValidId(reviewId) && isAdmin() && isValidReview(incoming());
+      allow update: if isValidId(reviewId) && isAdmin() && isValidReview(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    match /siteContent/{docId} {
+      allow get: if isValidId(docId) && docId == 'main';
+      allow list: if false;
+      allow create, update: if isValidId(docId) && docId == 'main' && isAdmin() && isValidSiteContent(incoming());
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Intake Collections (Public Create-Only, Admin Read/Manage)
+    // -------------------------------------------------------------------------
+    match /enquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(enquiryId)
+        && isValidEnquiryPayload(incoming())
+        && incoming().status == 'New'
+        && incoming().assignedStaff == ''
+        && incoming().internalNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(enquiryId)
+        && isAdmin()
+        && isValidEnquiryPayload(incoming())
+        && incoming().enquiryNumber == existing().enquiryNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedStaff', 'internalNotes', 'updatedAt']);
+      allow delete: if isValidId(enquiryId) && isAdmin();
+    }
+
+    match /contactMessages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(messageId)
+        && isAdmin()
+        && isValidContactMessage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Private Admin Operations Collections
+    // -------------------------------------------------------------------------
+    match /quotations/{quotationId} {
+      allow get: if isValidId(quotationId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(quotationId) && isAdmin() && isValidQuotation(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(quotationId) && isAdmin() && isValidQuotation(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(quotationId) && isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(bookingId) && isAdmin() && isValidBooking(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(bookingId) && isAdmin() && isValidBooking(incoming()) && incoming().bookingNumber == existing().bookingNumber && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

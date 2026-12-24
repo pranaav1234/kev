@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CheckCircle2, FileUp, MessageCircle, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, MessageCircle } from 'lucide-react';
 import { DEFAULT_CHENNAI_COORDS, LatLngPoint, SiteLocationMap } from '../components/SiteLocationMap';
 import { useAuth } from '../context/AuthContext';
-import { api, extractErrorMessage } from '../services/api';
-import { Service, UploadedDocument } from '../types';
+import { STATIC_SERVICES } from '../data/staticCatalog';
+import { isQuotaExceededError } from '../services/firebase';
+import { createEnquiryInFirestore, fetchPublicServices } from '../services/firestoreData';
+import { Service } from '../types';
 import { buildWhatsappUrl } from '../utils/format';
 
 const STEPS = [
   'Select Service',
   'Property Details',
   'Requirements',
-  'Upload Documents',
   'Customer Details',
   'Review & Submit',
 ];
@@ -31,11 +32,16 @@ export function QuotePage() {
   const { siteContent } = useAuth();
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState(0);
-  const [services, setServices] = useState<Service[]>([]);
+  const [services, setServices] = useState<Service[]>(STATIC_SERVICES);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [submittedEnquiry, setSubmittedEnquiry] = useState<{ enquiryNumber: string; selectedServiceTitle: string } | null>(null);
+  const [submittedEnquiry, setSubmittedEnquiry] = useState<{
+    enquiryNumber: string;
+    selectedServiceTitle: string;
+    customerName: string;
+    location: string;
+    phone: string;
+  } | null>(null);
 
   const [form, setForm] = useState({
     serviceCategory: searchParams.get('category') || 'Construction',
@@ -57,32 +63,17 @@ export function QuotePage() {
     siteAddress: '',
   });
 
-  const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [siteCoordinates, setSiteCoordinates] = useState<LatLngPoint>(DEFAULT_CHENNAI_COORDS);
 
   useEffect(() => {
-    api.get('/public/services').then((res) => setServices(res.data.services as Service[])).catch(() => {});
+    let active = true;
+    fetchPublicServices().then((list) => {
+      if (active) setServices(list.filter((s) => s.active !== false));
+    });
+    return () => {
+      active = false;
+    };
   }, []);
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || !files.length) return;
-    setError('');
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      Array.from(files).forEach((f) => fd.append('files', f));
-      const res = await api.post('/uploads', fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      setDocuments((prev) => [...prev, ...(res.data.files as UploadedDocument[])]);
-    } catch (err) {
-      setError(extractErrorMessage(err, 'Could not upload selected files.'));
-    } finally {
-      setUploading(false);
-      e.target.value = '';
-    }
-  };
 
   const validateStep = (): boolean => {
     setError('');
@@ -90,7 +81,7 @@ export function QuotePage() {
       setError('Please choose a service to continue.');
       return false;
     }
-    if (step === 1 && !form.location.trim()) {
+    if (step === 1 && form.location.trim().length < 2) {
       setError('Please enter the building location or Chennai locality.');
       return false;
     }
@@ -98,9 +89,23 @@ export function QuotePage() {
       setError('Please describe your work requirements (at least 10 characters).');
       return false;
     }
-    if (step === 4) {
-      if (!form.name.trim() || !form.email.includes('@') || form.phone.replace(/\D/g, '').length < 10 || form.siteAddress.trim().length < 5) {
-        setError('Please complete your name, valid email, 10-digit mobile number, and site address.');
+    if (step === 3) {
+      const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim());
+      const digits = form.phone.replace(/\D/g, '');
+      if (form.name.trim().length < 2) {
+        setError('Please enter your full name.');
+        return false;
+      }
+      if (!emailOk) {
+        setError('Please enter a valid email address.');
+        return false;
+      }
+      if (digits.length < 10) {
+        setError('Please enter a valid 10-digit mobile number.');
+        return false;
+      }
+      if (form.siteAddress.trim().length < 5) {
+        setError('Please enter your site address (door no, street, locality).');
         return false;
       }
     }
@@ -112,15 +117,16 @@ export function QuotePage() {
   };
 
   const handleSubmit = async () => {
+    if (!validateStep()) return;
     setError('');
     setSubmitting(true);
     try {
-      const res = await api.post('/enquiries', {
+      const created = await createEnquiryInFirestore({
         serviceCategory: form.serviceCategory,
         selectedServiceTitle: form.selectedServiceTitle,
         propertyDetails: {
           propertyType: form.propertyType,
-          location: form.location,
+          location: form.location.trim(),
           plotAreaSqFt: Number(form.plotAreaSqFt) || 0,
           builtUpAreaSqFt: Number(form.builtUpAreaSqFt) || 0,
           floors: Number(form.floors) || 1,
@@ -128,50 +134,91 @@ export function QuotePage() {
           siteCoordinates,
         },
         requirements: {
-          workDescription: form.workDescription,
+          workDescription: form.workDescription.trim(),
           materialPreference: form.materialPreference,
           timeline: form.timeline,
           budgetRange: form.budgetRange,
-          additionalRequirements: form.additionalRequirements,
+          additionalRequirements: form.additionalRequirements.trim(),
         },
-        documents,
         customerDetails: {
-          name: form.name,
-          email: form.email,
-          phone: form.phone,
-          siteAddress: form.siteAddress,
+          name: form.name.trim(),
+          email: form.email.trim(),
+          phone: form.phone.trim(),
+          siteAddress: form.siteAddress.trim(),
         },
       });
-      setSubmittedEnquiry(res.data.enquiry);
+      setSubmittedEnquiry({
+        enquiryNumber: created.enquiryNumber,
+        selectedServiceTitle: created.selectedServiceTitle,
+        customerName: form.name.trim(),
+        location: form.location.trim(),
+        phone: form.phone.trim(),
+      });
     } catch (err) {
-      setError(extractErrorMessage(err));
+      if (isQuotaExceededError(err)) {
+        setError(
+          'Our daily online booking quota has been reached. Please tap "Send on WhatsApp" below to send your details straight to our team.'
+        );
+      } else {
+        setError(
+          'Could not save your booking request right now. Please check your internet connection and retry, or tap "Send on WhatsApp" below.'
+        );
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
+  const directWhatsappMessage = [
+    `Hello ${siteContent?.companyName || 'Kaveri Buildcraft'}, I would like to book a site visit & request a quote.`,
+    form.selectedServiceTitle ? `Service: ${form.selectedServiceTitle}` : '',
+    form.location.trim() ? `Location: ${form.location.trim()}` : '',
+    form.propertyType ? `Property: ${form.propertyType} (${form.builtUpAreaSqFt || 0} sq.ft)` : '',
+    form.budgetRange ? `Budget: ${form.budgetRange}` : '',
+    form.name.trim() ? `Name: ${form.name.trim()}` : '',
+    form.phone.trim() ? `Phone: ${form.phone.trim()}` : '',
+    form.workDescription.trim() ? `Details: ${form.workDescription.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const directWhatsappUrl = buildWhatsappUrl(
+    siteContent?.whatsappNumber || '918825898977',
+    directWhatsappMessage
+  );
+
   if (submittedEnquiry) {
-    const waUrl = buildWhatsappUrl(
+    const waConfirmUrl = buildWhatsappUrl(
       siteContent?.whatsappNumber || '918825898977',
-      `Hello ${siteContent?.companyName || 'Kaveri Buildcraft'}, I just submitted booking request ${submittedEnquiry.enquiryNumber} for ${submittedEnquiry.selectedServiceTitle}.`
+      [
+        `Hello ${siteContent?.companyName || 'Kaveri Buildcraft'},`,
+        `I just submitted booking request ${submittedEnquiry.enquiryNumber}.`,
+        `Service: ${submittedEnquiry.selectedServiceTitle}`,
+        `Name: ${submittedEnquiry.customerName}`,
+        `Phone: ${submittedEnquiry.phone}`,
+        `Location: ${submittedEnquiry.location}`,
+        'I can share floor plans or site photos here if needed.',
+      ].join('\n')
     );
     return (
       <div className="mx-auto max-w-2xl px-6 py-24 text-center">
         <CheckCircle2 className="mx-auto h-12 w-12 text-[#2F855A]" />
         <h1 className="mt-5 font-display text-3xl font-medium text-[#1C1B19]">Booking Request Received</h1>
         <p className="mt-3 text-sm leading-relaxed text-[#5A544C]">
-          Thank you! Your request for <strong>{submittedEnquiry.selectedServiceTitle}</strong> has been sent privately
-          to our engineering team. Our coordinator will call or WhatsApp you shortly to confirm your site visit and
-          prepare your estimate.
+          Thank you, <strong>{submittedEnquiry.customerName}</strong>! Your request for{' '}
+          <strong>{submittedEnquiry.selectedServiceTitle}</strong> has been saved directly to our engineering team&apos;s
+          private Admin Console. Our coordinator will call or WhatsApp you shortly to confirm your site visit.
         </p>
         <div className="mt-6 rounded-lg border border-[#E4DFD8] bg-[#FFFFFF] p-6">
           <p className="text-xs text-[#6A645B]">Your Booking Reference Number</p>
           <p className="mt-1 font-mono text-2xl font-medium text-[#1C1B19]">{submittedEnquiry.enquiryNumber}</p>
-          <p className="mt-2 text-xs text-[#6A645B]">Please keep this reference handy when our team contacts you.</p>
+          <p className="mt-2 text-xs text-[#6A645B]">
+            Have floor plans or site photos? Send them on WhatsApp with this reference number.
+          </p>
         </div>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           <a
-            href={waUrl}
+            href={waConfirmUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 rounded-md bg-[#1C1B19] px-6 py-3 text-sm font-medium text-white hover:bg-[#B85C38]"
@@ -179,7 +226,10 @@ export function QuotePage() {
             <MessageCircle className="h-4 w-4" />
             Chat on WhatsApp
           </a>
-          <Link to="/" className="rounded-md border border-[#D4CEC4] px-6 py-3 text-sm font-medium text-[#1C1B19] hover:border-[#1C1B19]">
+          <Link
+            to="/"
+            className="rounded-md border border-[#D4CEC4] px-6 py-3 text-sm font-medium text-[#1C1B19] hover:border-[#1C1B19]"
+          >
             Back to Home
           </Link>
         </div>
@@ -195,13 +245,13 @@ export function QuotePage() {
           Book a site visit &amp; request a quote
         </h1>
         <p className="mt-3 text-sm text-[#5A544C]">
-          No sign-up or login required. Submit your project details below—your information goes privately to our
-          engineering team, who will follow up directly with your visit schedule and itemised quote.
+          No sign-up or login required. Your booking saves securely to our private Admin Console, and our engineers will
+          follow up directly with your visit schedule and itemised quote.
         </p>
       </div>
 
       {/* Stepper */}
-      <div className="mt-10 grid grid-cols-3 gap-2 border-y border-[#E4DFD8] py-4 sm:grid-cols-6">
+      <div className="mt-10 grid grid-cols-2 gap-3 border-y border-[#E4DFD8] py-4 sm:grid-cols-5">
         {STEPS.map((label, i) => (
           <button
             key={label}
@@ -227,32 +277,33 @@ export function QuotePage() {
             <h2 className="font-display text-2xl font-medium text-[#1C1B19]">1. Select your service</h2>
             <p className="mt-1 text-sm text-[#5A544C]">Pick a primary scope of work for your project.</p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
-              {(services.length > 0 ? services.map((s) => ({ title: s.title, category: s.category })) : QUICK_CATEGORIES.map((t) => ({ title: t, category: 'Construction' }))).map(
-                (item) => {
-                  const active = form.selectedServiceTitle === item.title;
-                  return (
-                    <button
-                      key={item.title}
-                      type="button"
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          selectedServiceTitle: item.title,
-                          serviceCategory: item.category,
-                        }))
-                      }
-                      className={`rounded-md border p-4 text-left transition-colors ${
-                        active
-                          ? 'border-[#B85C38] bg-[#B85C38]/5'
-                          : 'border-[#E4DFD8] hover:border-[#1C1B19]/40'
-                      }`}
-                    >
-                      <div className="text-xs text-[#6A645B]">{item.category}</div>
-                      <div className="mt-0.5 text-sm font-semibold text-[#1C1B19]">{item.title}</div>
-                    </button>
-                  );
-                }
-              )}
+              {(services.length > 0
+                ? services.map((s) => ({ title: s.title, category: s.category }))
+                : QUICK_CATEGORIES.map((t) => ({ title: t, category: 'Construction' }))
+              ).map((item) => {
+                const active = form.selectedServiceTitle === item.title;
+                return (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        selectedServiceTitle: item.title,
+                        serviceCategory: item.category,
+                      }))
+                    }
+                    className={`rounded-md border p-4 text-left transition-colors ${
+                      active
+                        ? 'border-[#B85C38] bg-[#B85C38]/5'
+                        : 'border-[#E4DFD8] hover:border-[#1C1B19]/40'
+                    }`}
+                  >
+                    <div className="text-xs text-[#6A645B]">{item.category}</div>
+                    <div className="mt-0.5 text-sm font-semibold text-[#1C1B19]">{item.title}</div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -279,7 +330,9 @@ export function QuotePage() {
                 <label className="block text-xs font-medium text-[#1C1B19]">Building Condition</label>
                 <select
                   value={form.buildingCondition}
-                  onChange={(e) => setForm({ ...form, buildingCondition: e.target.value as 'New Plot' | 'Existing Building' })}
+                  onChange={(e) =>
+                    setForm({ ...form, buildingCondition: e.target.value as 'New Plot' | 'Existing Building' })
+                  }
                   className="mt-1.5 w-full rounded-md border border-[#D4CEC4] bg-white px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
                 >
                   <option value="New Plot">New Plot</option>
@@ -359,7 +412,12 @@ export function QuotePage() {
                 <label className="block text-xs font-medium text-[#1C1B19]">Material Specification</label>
                 <select
                   value={form.materialPreference}
-                  onChange={(e) => setForm({ ...form, materialPreference: e.target.value as 'Standard' | 'Premium' | 'Architectural Bespoke' })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      materialPreference: e.target.value as 'Standard' | 'Premium' | 'Architectural Bespoke',
+                    })
+                  }
                   className="mt-1.5 w-full rounded-md border border-[#D4CEC4] bg-white px-3.5 py-2.5 text-sm focus:border-[#B85C38] focus:outline-none"
                 >
                   <option value="Standard">Standard</option>
@@ -410,54 +468,8 @@ export function QuotePage() {
         )}
 
         {step === 3 && (
-          <div>
-            <h2 className="font-display text-2xl font-medium text-[#1C1B19]">4. Upload supporting documents</h2>
-            <p className="mt-1 text-sm text-[#5A544C]">
-              Attach property photographs, floor plans, or PDF drawings (optional · max 5 MB per file).
-            </p>
-            <label className="mt-6 flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-[#B8B1A6] bg-[#F7F5F2] px-6 py-10 text-center hover:border-[#B85C38]">
-              <FileUp className="h-7 w-7 text-[#6A645B]" />
-              <span className="mt-3 text-sm font-medium text-[#1C1B19]">
-                {uploading ? 'Uploading files...' : 'Click to attach JPG, PNG, WEBP, or PDF'}
-              </span>
-              <input
-                type="file"
-                multiple
-                accept=".jpg,.jpeg,.png,.webp,.pdf"
-                disabled={uploading}
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-            </label>
-
-            {documents.length > 0 && (
-              <ul className="mt-6 divide-y divide-[#E4DFD8] border-y border-[#E4DFD8]">
-                {documents.map((doc) => (
-                  <li key={doc.id} className="flex items-center justify-between py-3 text-sm">
-                    <span className="truncate pr-4 text-[#1C1B19]">{doc.originalName}</span>
-                    <div className="flex items-center gap-4 shrink-0">
-                      <span className="font-mono text-xs text-[#6A645B]">
-                        {(doc.size / 1024).toFixed(0)} KB
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setDocuments((prev) => prev.filter((d) => d.id !== doc.id))}
-                        className="text-[#6A645B] hover:text-red-700"
-                        aria-label="Remove file"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-
-        {step === 4 && (
           <div className="space-y-5">
-            <h2 className="font-display text-2xl font-medium text-[#1C1B19]">5. Customer details</h2>
+            <h2 className="font-display text-2xl font-medium text-[#1C1B19]">4. Customer details</h2>
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-medium text-[#1C1B19]">Full Name *</label>
@@ -499,9 +511,9 @@ export function QuotePage() {
           </div>
         )}
 
-        {step === 5 && (
+        {step === 4 && (
           <div className="space-y-6">
-            <h2 className="font-display text-2xl font-medium text-[#1C1B19]">6. Review &amp; submit request</h2>
+            <h2 className="font-display text-2xl font-medium text-[#1C1B19]">5. Review &amp; submit request</h2>
             <dl className="grid gap-4 border-y border-[#E4DFD8] py-6 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-[#6A645B]">Selected Service</dt>
@@ -509,35 +521,53 @@ export function QuotePage() {
               </div>
               <div>
                 <dt className="text-xs text-[#6A645B]">Location &amp; Type</dt>
-                <dd className="mt-1 font-medium text-[#1C1B19]">{form.location} · {form.propertyType}</dd>
+                <dd className="mt-1 font-medium text-[#1C1B19]">
+                  {form.location} · {form.propertyType}
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-[#6A645B]">Area &amp; Floors</dt>
-                <dd className="mt-1 font-mono text-[#1C1B19]">{form.builtUpAreaSqFt} sq.ft · {form.floors} floor(s)</dd>
+                <dd className="mt-1 font-mono text-[#1C1B19]">
+                  {form.builtUpAreaSqFt} sq.ft · {form.floors} floor(s)
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-[#6A645B]">Material &amp; Budget</dt>
-                <dd className="mt-1 text-[#1C1B19]">{form.materialPreference} · {form.budgetRange}</dd>
+                <dd className="mt-1 text-[#1C1B19]">
+                  {form.materialPreference} · {form.budgetRange}
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-[#6A645B]">Contact</dt>
-                <dd className="mt-1 text-[#1C1B19]">{form.name} · {form.email} · {form.phone}</dd>
+                <dd className="mt-1 text-[#1C1B19]">
+                  {form.name} · {form.email} · {form.phone}
+                </dd>
               </div>
               <div>
-                <dt className="text-xs text-[#6A645B]">Attached Documents</dt>
-                <dd className="mt-1 text-[#1C1B19]">{documents.length} file(s)</dd>
+                <dt className="text-xs text-[#6A645B]">Plans &amp; Site Photos</dt>
+                <dd className="mt-1 text-[#1C1B19]">Share directly on WhatsApp after submitting</dd>
               </div>
             </dl>
             <p className="text-xs leading-relaxed text-[#6A645B]">
-              By submitting this request, you acknowledge that this creates a formal enquiry for engineering review. No
-              binding price is quoted automatically—your final itemised quotation will be issued by an authorised
-              estimator.
+              By submitting this request, your details are saved privately in our Admin Console for engineering review.
+              You will also get a WhatsApp option on the next screen to attach site photos or floor plans directly.
             </p>
           </div>
         )}
 
         {error && (
-          <div className="mt-6 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">{error}</div>
+          <div className="mt-6 flex flex-col gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900 sm:flex-row sm:items-center sm:justify-between">
+            <span>{error}</span>
+            <a
+              href={directWhatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#1C1B19] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#B85C38]"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Send on WhatsApp
+            </a>
+          </div>
         )}
 
         <div className="mt-8 flex items-center justify-between border-t border-[#E4DFD8] pt-6">
@@ -564,14 +594,25 @@ export function QuotePage() {
               <ArrowRight className="h-4 w-4" />
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleSubmit}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#B85C38] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#944628] disabled:opacity-50"
-            >
-              {submitting ? 'Submitting...' : 'Submit Booking Request'}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href={directWhatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#D4CEC4] px-4 py-2.5 text-sm font-medium text-[#1C1B19] hover:border-[#1C1B19]"
+              >
+                <MessageCircle className="h-4 w-4" />
+                WhatsApp
+              </a>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSubmit}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#B85C38] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#944628] disabled:opacity-50"
+              >
+                {submitting ? 'Saving booking...' : 'Submit Booking Request'}
+              </button>
+            </div>
           )}
         </div>
       </div>

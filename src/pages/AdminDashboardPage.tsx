@@ -40,7 +40,26 @@ import {
 } from 'recharts';
 import { DEFAULT_CHENNAI_COORDS, SiteLocationMap } from '../components/SiteLocationMap';
 import { useAuth } from '../context/AuthContext';
-import { api, extractErrorMessage, resolveApiUrl } from '../services/api';
+import {
+  createBookingFromQuotationInFirestore,
+  createQuotationInFirestore,
+  deleteEnquiryInFirestore,
+  fetchPublicProjects,
+  fetchPublicServices,
+  listAuditLogs,
+  listBookings,
+  listEnquiries,
+  listPayments,
+  listQuotations,
+  recordManualPaymentInFirestore,
+  saveSiteContentInFirestore,
+  seedInitialCatalogToFirestore,
+  subscribeEnquiries,
+  updateBookingInFirestore,
+  updateEnquiryInFirestore,
+  upsertProjectInFirestore,
+  upsertServiceInFirestore,
+} from '../services/firestoreData';
 import { Booking, Enquiry, PaymentRecord, Project, Quotation, Service } from '../types';
 import { formatDate, formatInr } from '../utils/format';
 
@@ -217,39 +236,114 @@ export function AdminDashboardPage() {
     summary: '',
   });
 
+  const computeDashboardMetrics = useCallback(
+    (enqList: Enquiry[], qtnList: Quotation[], bkgList: Booking[], payList: PaymentRecord[]) => {
+      const customerMap = new Map<string, CustomerRow>();
+      for (const e of enqList) {
+        const key = (e.customerDetails.email || e.customerDetails.phone || e.id).toLowerCase();
+        const existing = customerMap.get(key);
+        if (existing) {
+          existing.enquiryCount += 1;
+        } else {
+          customerMap.set(key, {
+            id: key,
+            name: e.customerDetails.name,
+            email: e.customerDetails.email,
+            phone: e.customerDetails.phone,
+            enquiryCount: 1,
+            bookingCount: 0,
+            createdAt: e.createdAt,
+          });
+        }
+      }
+      for (const b of bkgList) {
+        const key = (b.customerEmail || b.customerPhone || b.id).toLowerCase();
+        const existing = customerMap.get(key);
+        if (existing) {
+          existing.bookingCount += 1;
+        } else {
+          customerMap.set(key, {
+            id: key,
+            name: b.customerName,
+            email: b.customerEmail,
+            phone: b.customerPhone,
+            enquiryCount: 0,
+            bookingCount: 1,
+            createdAt: b.createdAt,
+          });
+        }
+      }
+      setCustomers(Array.from(customerMap.values()));
+
+      const verifiedCollections = payList
+        .filter((p) => p.status === 'Paid')
+        .reduce((sum, p) => sum + Number(p.amountInr || 0), 0);
+      const pendingPayments = bkgList.reduce(
+        (sum, b) => sum + Math.max(0, Number(b.totalAmount || 0) - Number(b.paidAmount || 0)),
+        0
+      );
+      setAnalytics({
+        totalCustomers: customerMap.size,
+        totalEnquiries: enqList.length,
+        newEnquiries: enqList.filter((e) => e.status === 'New').length,
+        pendingQuotations: qtnList.filter((qt) => qt.status === 'Draft' || qt.status === 'Sent').length,
+        acceptedQuotations: qtnList.filter((qt) => qt.status === 'Accepted').length,
+        confirmedBookings: bkgList.filter((b) => b.projectStatus !== 'Cancelled').length,
+        completedProjects: bkgList.filter((b) => b.projectStatus === 'Completed').length,
+        verifiedCollections,
+        pendingPayments,
+      });
+    },
+    []
+  );
+
   const loadAdminData = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [an, enq, qtn, bkg, pay, cus, srv, prj, aud] = await Promise.all([
-        api.get('/admin/analytics'),
-        api.get('/enquiries'),
-        api.get('/quotations'),
-        api.get('/bookings'),
-        api.get('/payments/history'),
-        api.get('/admin/customers'),
-        api.get('/public/services?all=true'),
-        api.get('/public/projects?limit=50'),
-        api.get('/admin/audit-logs').catch(() => ({ data: { logs: [] } })),
+      const [enq, qtn, bkg, pay, srv, prj, aud] = await Promise.all([
+        listEnquiries(),
+        listQuotations(),
+        listBookings(),
+        listPayments(),
+        fetchPublicServices(),
+        fetchPublicProjects(),
+        listAuditLogs().catch(() => [] as AuditLogRow[]),
       ]);
-      setAnalytics(an.data.analytics);
-      setEnquiries(enq.data.enquiries);
-      setQuotations(qtn.data.quotations);
-      setBookings(bkg.data.bookings);
-      setPayments(pay.data.payments);
-      setCustomers(cus.data.customers);
-      setServices(srv.data.services);
-      setProjects(prj.data.projects);
-      setAuditLogs(aud.data.logs);
+      setEnquiries(enq);
+      setQuotations(qtn);
+      setBookings(bkg);
+      setPayments(pay);
+      setServices(srv);
+      setProjects(prj);
+      setAuditLogs(aud);
+      computeDashboardMetrics(enq, qtn, bkg, pay);
     } catch (err) {
-      setNotice({ type: 'err', text: extractErrorMessage(err) });
+      setNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to load admin records from Firestore.',
+      });
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [computeDashboardMetrics]);
 
   useEffect(() => {
-    loadAdminData();
-  }, [loadAdminData]);
+    if (!user || (user.role !== 'admin' && user.role !== 'staff')) return;
+    void loadAdminData();
+    const unsub = subscribeEnquiries(
+      (rows) => {
+        setEnquiries(rows);
+      },
+      () => {
+        // Error already logged cleanly by handleFirestoreError.
+      }
+    );
+    return unsub;
+  }, [loadAdminData, user]);
+
+  useEffect(() => {
+    computeDashboardMetrics(enquiries, quotations, bookings, payments);
+  }, [enquiries, quotations, bookings, payments, computeDashboardMetrics]);
 
   useEffect(() => {
     if (siteContent) {
@@ -412,25 +506,23 @@ export function AdminDashboardPage() {
   }, [enquiries]);
 
   const conversionSplitData = useMemo(() => {
-    const converted = enquiries.filter((e) =>
-      ['Booking Confirmed', 'Work In Progress', 'Completed'].includes(e.status)
-    ).length;
+    const converted = enquiries.filter((e) => e.status === 'Converted').length;
     const inProgress = enquiries.filter((e) =>
-      ['Under Review', 'Quotation Sent', 'Awaiting Approval'].includes(e.status)
+      ['Contacted', 'Site Visit Scheduled', 'Quoted'].includes(e.status)
     ).length;
-    const submitted = enquiries.filter((e) => e.status === 'Enquiry Submitted').length;
+    const submitted = enquiries.filter((e) => e.status === 'New').length;
     return [
       { name: 'Converted', value: converted, color: '#2F855A' },
       { name: 'In Progress', value: inProgress, color: '#3B6699' },
-      { name: 'Submitted', value: submitted, color: '#C97A2B' },
+      { name: 'New', value: submitted, color: '#C97A2B' },
     ].filter((d) => d.value > 0);
   }, [enquiries]);
 
   const pipelineStages = useMemo(() => {
     const stages = [
-      { label: 'Submitted', count: enquiries.filter((e) => e.status === 'Enquiry Submitted').length, color: 'bg-[#3B6699]' },
-      { label: 'Under Review', count: enquiries.filter((e) => e.status === 'Under Review').length, color: 'bg-[#C97A2B]' },
-      { label: 'Quotation Sent', count: enquiries.filter((e) => e.status === 'Quotation Sent' || e.status === 'Awaiting Approval').length, color: 'bg-[#B85C38]' },
+      { label: 'New Bookings', count: enquiries.filter((e) => e.status === 'New').length, color: 'bg-[#3B6699]' },
+      { label: 'Contacted / Visit', count: enquiries.filter((e) => e.status === 'Contacted' || e.status === 'Site Visit Scheduled').length, color: 'bg-[#C97A2B]' },
+      { label: 'Quoted', count: enquiries.filter((e) => e.status === 'Quoted').length, color: 'bg-[#B85C38]' },
       { label: 'Booked / Active', count: bookings.filter((b) => b.projectStatus !== 'Completed' && b.projectStatus !== 'Cancelled').length, color: 'bg-[#1C1B19]' },
       { label: 'Completed', count: bookings.filter((b) => b.projectStatus === 'Completed').length, color: 'bg-[#2F855A]' },
     ];
@@ -566,13 +658,23 @@ export function AdminDashboardPage() {
     );
   };
 
+  const actorEmail = user?.email || 'admin';
+
   const handleUpdateEnquiryStatus = async (id: string, status: string, assignedStaff?: string) => {
     try {
-      await api.patch(`/enquiries/${id}`, { status, assignedStaff });
-      await loadAdminData();
-      setNotice({ type: 'ok', text: 'Enquiry status updated.' });
+      await updateEnquiryInFirestore(id, { status, ...(assignedStaff !== undefined ? { assignedStaff } : {}) }, actorEmail);
+      setNotice({ type: 'ok', text: 'Enquiry status saved to cloud database.' });
     } catch (err) {
-      setNotice({ type: 'err', text: extractErrorMessage(err) });
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to update enquiry status.' });
+    }
+  };
+
+  const handleDeleteEnquiry = async (id: string) => {
+    try {
+      await deleteEnquiryInFirestore(id, actorEmail);
+      setNotice({ type: 'ok', text: 'Enquiry removed.' });
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to delete enquiry.' });
     }
   };
 
@@ -581,34 +683,60 @@ export function AdminDashboardPage() {
     if (!quoteEnquiry) return;
     setNotice(null);
     try {
-      await api.post('/quotations', {
-        enquiryId: quoteEnquiry.id,
-        scopeOfWork,
-        lineItems,
-        labourCharges: 0,
-        materialCharges: 0,
-        designCharges: Number(designCharges),
-        additionalCharges: 0,
-        discountAmount: Number(discountAmount),
-        taxPercent: Number(taxPercent),
-        projectDurationWeeks: Number(projectDurationWeeks),
-        validityDays: 30,
-        termsAndConditions: terms,
-        paymentSchedule: [
-          { stage: 'Booking Advance', percentage: 10, dueLabel: 'Upon quotation acceptance' },
-          { stage: 'Foundation Completion', percentage: 25, dueLabel: 'Post plinth & footing check' },
-          { stage: 'Structure Completion', percentage: 30, dueLabel: 'RCC framing & roof slab' },
-          { stage: 'Finishing Work', percentage: 25, dueLabel: 'Tiling, joinery & MEP' },
-          { stage: 'Final Handover', percentage: 10, dueLabel: 'Post snag clearance' },
-        ],
-        sendImmediately: true,
-      });
+      const itemsWithDesign = [
+        ...lineItems.map((li) => ({ ...li, amount: Number(li.quantity || 0) * Number(li.unitRate || 0) })),
+        ...(Number(designCharges) > 0
+          ? [
+              {
+                id: 'design-fee',
+                title: 'Architectural Design & Drawings',
+                category: 'Design' as const,
+                unit: 'lump sum',
+                quantity: 1,
+                unitRate: Number(designCharges),
+                amount: Number(designCharges),
+              },
+            ]
+          : []),
+      ];
+      const validUntil = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      await createQuotationInFirestore(
+        quoteEnquiry,
+        {
+          scopeOfWork,
+          lineItems: itemsWithDesign,
+          discountAmount: Number(discountAmount),
+          taxPercent: Number(taxPercent),
+          projectDurationWeeks: Number(projectDurationWeeks),
+          validityDate: validUntil,
+          termsAndConditions: terms,
+          paymentSchedule: [
+            { stage: 'Booking Advance', percentage: 10, dueLabel: 'Upon quotation acceptance' },
+            { stage: 'Foundation Completion', percentage: 25, dueLabel: 'Post plinth & footing check' },
+            { stage: 'Structure Completion', percentage: 30, dueLabel: 'RCC framing & roof slab' },
+            { stage: 'Finishing Work', percentage: 25, dueLabel: 'Tiling, joinery & MEP' },
+            { stage: 'Final Handover', percentage: 10, dueLabel: 'Post snag clearance' },
+          ],
+        },
+        actorEmail
+      );
       setQuoteEnquiry(null);
-      setNotice({ type: 'ok', text: 'Itemised quotation created and sent to customer.' });
+      setNotice({ type: 'ok', text: 'Itemised quotation saved to Firestore.' });
       await loadAdminData();
       setTab('quotations');
     } catch (err) {
-      setNotice({ type: 'err', text: extractErrorMessage(err) });
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to create quotation.' });
+    }
+  };
+
+  const handleConvertQuotationToBooking = async (item: Quotation) => {
+    try {
+      await createBookingFromQuotationInFirestore(item, 'Chennai, Tamil Nadu', actorEmail);
+      setNotice({ type: 'ok', text: `Converted ${item.quotationNumber} into a confirmed booking.` });
+      await loadAdminData();
+      setTab('bookings');
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to convert quotation.' });
     }
   };
 
@@ -616,29 +744,75 @@ export function AdminDashboardPage() {
     e.preventDefault();
     if (!progressBooking) return;
     try {
-      await api.post(`/bookings/${progressBooking.id}/progress`, progressForm);
+      const nextUpdates = [
+        {
+          id: `upd-${Date.now()}`,
+          title: progressForm.title,
+          stage: progressForm.stage,
+          description: progressForm.description,
+          completionPercent: Number(progressForm.completionPercent) || 0,
+          postedBy: actorEmail,
+          postedAt: new Date().toISOString(),
+        },
+        ...(progressBooking.progressUpdates || []),
+      ].slice(0, 40);
+      await updateBookingInFirestore(
+        progressBooking.id,
+        { progressUpdates: nextUpdates, projectStatus: progressForm.completionPercent >= 100 ? 'Completed' : 'Work In Progress' },
+        actorEmail
+      );
       setProgressBooking(null);
       setProgressForm({ title: '', stage: 'Foundation', description: '', completionPercent: 25 });
-      setNotice({ type: 'ok', text: 'Progress report published to customer dashboard.' });
+      setNotice({ type: 'ok', text: 'Progress update saved.' });
       await loadAdminData();
     } catch (err) {
-      setNotice({ type: 'err', text: extractErrorMessage(err) });
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save progress update.' });
+    }
+  };
+
+  const handleRecordPayment = async (booking: Booking, milestoneId: string) => {
+    try {
+      await recordManualPaymentInFirestore(booking, milestoneId, 'Bank Transfer / UPI', actorEmail);
+      setNotice({ type: 'ok', text: 'Milestone payment recorded.' });
+      await loadAdminData();
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to record payment.' });
     }
   };
 
   const handleToggleService = async (srv: Service) => {
     try {
-      await api.put(`/admin/services/${srv.id}`, { active: !srv.active });
+      await upsertServiceInFirestore({ ...srv, active: !srv.active }, actorEmail);
       await loadAdminData();
     } catch (err) {
-      setNotice({ type: 'err', text: extractErrorMessage(err) });
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to update service.' });
     }
   };
 
   const handleAddProject = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post('/admin/projects', newProject);
+      const slug = newProject.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `project-${Date.now()}`;
+      await upsertProjectInFirestore(
+        {
+          id: `prj-${Date.now()}`,
+          title: newProject.title,
+          slug,
+          category: newProject.category,
+          status: newProject.status,
+          location: newProject.location,
+          areaSqFt: Number(newProject.areaSqFt) || 1000,
+          durationMonths: Number(newProject.durationMonths) || 6,
+          completionYear: String(new Date().getFullYear()),
+          clientType: 'Private Client',
+          summary: newProject.summary,
+          description: newProject.summary,
+          scopeHighlights: ['Civil & Structural Works', 'MEP & Finishing'],
+          images: ['/src/assets/images/hero_modern_villa_1798033752512.jpg'],
+          featured: false,
+        },
+        actorEmail
+      );
       setNewProject({
         title: '',
         category: 'Residential',
@@ -648,21 +822,51 @@ export function AdminDashboardPage() {
         durationMonths: 9,
         summary: '',
       });
-      setNotice({ type: 'ok', text: 'Project added to gallery.' });
+      setNotice({ type: 'ok', text: 'Project added to cloud gallery.' });
       await loadAdminData();
     } catch (err) {
-      setNotice({ type: 'err', text: extractErrorMessage(err) });
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save project.' });
     }
   };
 
   const handleSaveCms = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.put('/admin/content', cmsForm);
+      await saveSiteContentInFirestore(
+        {
+          companyName: cmsForm.companyName || siteContent?.companyName || 'Kaveri Buildcraft',
+          tagline: siteContent?.tagline || 'Chennai Construction & Renovation',
+          heroHeadline: cmsForm.heroHeadline || siteContent?.heroHeadline || '',
+          heroSubheadline: siteContent?.heroSubheadline || '',
+          phone: cmsForm.phone || '+91 88258 98977',
+          whatsappNumber: cmsForm.whatsappNumber || '918825898977',
+          email: cmsForm.email || 'enquiries@kaveribuildcraft.in',
+          address: cmsForm.address || 'Adyar, Chennai',
+          officeHours: cmsForm.officeHours || 'Mon – Sat · 9:30 AM – 6:30 PM',
+          gstNumber: siteContent?.gstNumber || '',
+          mapEmbedUrl: siteContent?.mapEmbedUrl || '',
+          stats: siteContent?.stats || [],
+          faqs: siteContent?.faqs || [],
+          team: siteContent?.team || [],
+        },
+        actorEmail
+      );
       await refreshContent();
-      setNotice({ type: 'ok', text: 'Website content & contact details updated.' });
+      setNotice({ type: 'ok', text: 'Website content & contact details saved to Firestore.' });
     } catch (err) {
-      setNotice({ type: 'err', text: extractErrorMessage(err) });
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save site content.' });
+    }
+  };
+
+  const handleInitializeCloudCatalog = async () => {
+    setNotice(null);
+    try {
+      await seedInitialCatalogToFirestore(actorEmail);
+      await refreshContent();
+      await loadAdminData();
+      setNotice({ type: 'ok', text: 'Initialized all 15 services, 6 projects, 3 reviews, and site content in Firebase.' });
+    } catch (err) {
+      setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Failed to initialize catalog.' });
     }
   };
 
@@ -1272,16 +1476,7 @@ export function AdminDashboardPage() {
                           onChange={(e) => handleUpdateEnquiryStatus(enq.id, e.target.value)}
                           className="rounded-md border border-[#D4CEC4] px-2.5 py-1.5 text-xs"
                         >
-                          {[
-                            'Enquiry Submitted',
-                            'Under Review',
-                            'Quotation Sent',
-                            'Awaiting Approval',
-                            'Booking Confirmed',
-                            'Work In Progress',
-                            'Completed',
-                            'Cancelled',
-                          ].map((st) => (
+                          {['New', 'Contacted', 'Site Visit Scheduled', 'Quoted', 'Converted', 'Closed'].map((st) => (
                             <option key={st} value={st}>
                               {st}
                             </option>
@@ -1315,6 +1510,15 @@ export function AdminDashboardPage() {
                         >
                           Create Quotation
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEnquiry(enq.id)}
+                          className="rounded-md border border-[#E4DFD8] p-1.5 text-[#6A645B] hover:border-red-300 hover:text-red-700"
+                          title="Delete enquiry"
+                          aria-label="Delete enquiry"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
                     <h3 className="mt-2 font-display text-xl text-[#1C1B19]">{enq.selectedServiceTitle}</h3>
@@ -1328,7 +1532,7 @@ export function AdminDashboardPage() {
                         {enq.documents.map((doc) => (
                           <a
                             key={doc.id}
-                            href={resolveApiUrl(doc.url)}
+                            href={doc.url}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 rounded-md border border-[#E4DFD8] bg-[#FAF8F5] px-2.5 py-1 text-xs text-[#1C1B19] hover:border-[#B85C38]"
@@ -1381,6 +1585,7 @@ export function AdminDashboardPage() {
                         <th className="py-2.5">Service</th>
                         <th className="py-2.5">Status</th>
                         <th className="py-2.5 text-right">Total (INR)</th>
+                        <th className="py-2.5 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#ECE8E1]">
@@ -1393,6 +1598,17 @@ export function AdminDashboardPage() {
                           <td className="py-3 text-[#5A544C]">{item.serviceTitle}</td>
                           <td className="py-3 font-medium text-[#1C1B19]">{item.status}</td>
                           <td className="py-3 text-right font-mono tabular-nums">{formatInr(item.totalAmount)}</td>
+                          <td className="py-3 text-right">
+                            {item.status !== 'Accepted' && (
+                              <button
+                                type="button"
+                                onClick={() => handleConvertQuotationToBooking(item)}
+                                className="rounded bg-[#1C1B19] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#B85C38]"
+                              >
+                                Confirm Booking
+                              </button>
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1431,6 +1647,29 @@ export function AdminDashboardPage() {
                     <p className="mt-1 text-xs text-[#6A645B] tabular-nums">
                       Collected {formatInr(b.paidAmount)} / {formatInr(b.totalAmount)} · Manager: {b.projectManager}
                     </p>
+                    {b.paymentSchedule && b.paymentSchedule.length > 0 && (
+                      <div className="mt-4 grid gap-2 border-t border-[#ECE8E1] pt-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {b.paymentSchedule.map((ms) => (
+                          <div key={ms.id} className="flex items-center justify-between rounded border border-[#E4DFD8] px-3 py-2 text-xs">
+                            <div>
+                              <div className="font-medium text-[#1C1B19]">{ms.stage}</div>
+                              <div className="font-mono text-[#6A645B]">{formatInr(ms.amount)}</div>
+                            </div>
+                            {ms.status === 'Paid' ? (
+                              <span className="font-medium text-emerald-700">Paid</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleRecordPayment(b, ms.id)}
+                                className="rounded bg-[#1C1B19] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#B85C38]"
+                              >
+                                Mark Paid
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <div className="mt-3 border-t border-[#ECE8E1] pt-3">
                       <button
                         type="button"
@@ -1448,7 +1687,7 @@ export function AdminDashboardPage() {
                             label={`${b.bookingNumber} · Site Coordinates`}
                             heightClass="h-[260px]"
                             onChange={async (coords) => {
-                              await api.patch(`/bookings/${b.id}`, { siteCoordinates: coords });
+                              await updateBookingInFirestore(b.id, { siteCoordinates: coords }, actorEmail);
                               await loadAdminData();
                               setNotice({ type: 'ok', text: `Updated site coordinates for ${b.bookingNumber}.` });
                             }}
@@ -1544,7 +1783,16 @@ export function AdminDashboardPage() {
           {tab === 'catalog' && (
             <div className="mt-6 grid gap-6 lg:grid-cols-2">
               <div className="rounded-xl border border-[#E4DFD8] bg-white p-6">
-                <h2 className="font-display text-xl text-[#1C1B19]">Services ({services.length})</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-xl text-[#1C1B19]">Services ({services.length})</h2>
+                  <button
+                    type="button"
+                    onClick={handleInitializeCloudCatalog}
+                    className="rounded-md border border-[#D4CEC4] px-3 py-1.5 text-xs font-medium text-[#1C1B19] hover:border-[#B85C38] hover:text-[#B85C38]"
+                  >
+                    Sync Default Catalog to Cloud
+                  </button>
+                </div>
                 <div className="mt-4 divide-y divide-[#ECE8E1]">
                   {services.map((srv) => (
                     <div key={srv.id} className="flex items-center justify-between py-2.5 text-sm">

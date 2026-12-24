@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { ArchImage } from '../components/ArchImage';
-import { api } from '../services/api';
+import { fetchPublicProjects } from '../services/firestoreData';
 import { Project } from '../types';
 import { formatSqFt } from '../utils/format';
 
@@ -19,16 +19,32 @@ export function ProjectsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
-    api
-      .get('/public/projects', {
-        params: { category, status, search, page, limit: 6 },
+    fetchPublicProjects()
+      .then((allProjects) => {
+        if (!active) return;
+        const q = search.trim().toLowerCase();
+        const filtered = allProjects.filter((p) => {
+          const cMatch = category === 'All' || p.category === category;
+          const sMatch = status === 'All' || p.status === status;
+          const qMatch =
+            !q ||
+            p.title.toLowerCase().includes(q) ||
+            p.location.toLowerCase().includes(q) ||
+            p.summary.toLowerCase().includes(q);
+          return cMatch && sMatch && qMatch;
+        });
+        const total = Math.max(1, Math.ceil(filtered.length / 6));
+        setProjects(filtered.slice((page - 1) * 6, page * 6));
+        setTotalPages(total);
       })
-      .then((res) => {
-        setProjects(res.data.projects as Project[]);
-        setTotalPages(res.data.pagination?.totalPages || 1);
-      })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [category, status, search, page]);
 
   return (
