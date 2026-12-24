@@ -36,3 +36,18 @@ Copy `.env.example` to `.env` (or configure in AI Studio Secrets):
 - `POST /api/payments/create-order`, `/verify`, `/webhook` (raw-body HMAC verified), `GET /api/payments/history`, `GET /api/payments/:id`
 - `GET /api/invoices`, `GET /api/invoices/:id`
 - `GET /api/admin/analytics`, `/customers`, `/audit-logs`, `POST/PUT /api/admin/services`, `/projects`, `PUT /api/admin/content`
+
+## Easy Deployment from GitHub
+
+### Option 1: Full-Stack Live Site (Recommended — includes `/admin`, bookings, uploads & payments)
+1. Push this repo to GitHub.
+2. Create a new **Blueprint** or **Web Service** on [Render](https://render.com) and select your repository.
+3. Render automatically reads `render.yaml` (`npm install --legacy-peer-deps && npm run build`, starts with `npx tsx server.ts`).
+4. Add your `MONGODB_URI`, `ADMIN_PHONE`, `MSG91_*`, `RAZORPAY_*`, and `VITE_GOOGLE_MAPS_API_KEY` values in Render's Environment tab.
+
+### Option 2: GitHub Pages (Static Frontend Preview Only)
+1. Push this repo to GitHub (includes `.github/workflows/deploy-pages.yml`).
+2. Open your repo **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
+3. Wait ~1 minute for the **Deploy to GitHub Pages** workflow to finish, then refresh your `github.io` link.
+   > Note: GitHub Pages hosts static files only, so backend features (`/admin`, booking submissions, file uploads, OTP, and payments) require Option 1 (Render) or AI Studio Publish.
+

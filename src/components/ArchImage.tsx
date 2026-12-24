@@ -10,8 +10,11 @@ interface ArchImageProps {
 
 export function ArchImage({ src, alt, className = '', fallbackLabel }: ArchImageProps) {
   const [failed, setFailed] = useState(false);
+  const resolvedSrc = src.startsWith('/src/assets/')
+    ? `${import.meta.env.BASE_URL}${src.slice(1)}`
+    : src;
 
-  if (!src || failed) {
+  if (!resolvedSrc || failed) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-[#ECE8E1] text-[#6A645B] ${className}`}
@@ -26,7 +29,7 @@ export function ArchImage({ src, alt, className = '', fallbackLabel }: ArchImage
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       loading="lazy"
